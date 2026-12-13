@@ -1,23 +1,34 @@
-# Merge the four look sandboxes back into the main bridge folder, by owned files.
-# Backs up main first (backup/bridge_<time>/), copies each sandbox's owned files, reports which owned files are
-# missing or unchanged. Usage: python scripts/bridge_merge.py [cam,world,char,post]
-import os, shutil, sys, time, filecmp
+# Merge modular sandboxes back into the main short folder, by owned files.
+# Backs up main first (backup/<name>_<time>/), copies each sandbox's owned files, and reports missing/unchanged files.
+# Usage: python3 templates/scripts/bridge_merge.py [--root .] [--name bridge] [cam,world,mat,char,post]
+import argparse
+import filecmp
+import os
+import shutil
+import time
 
-ROOT = os.path.expanduser("your Remotion project")
-MAIN = os.path.join(ROOT, "src/videos/bridge")
-OWN = {  # round 2 ownership (round 1: world also owned paint/build, post owned grade)
+OWN = {
     "cam": ["story.ts"],
     "world": ["world.ts", "lights.ts", "shade.ts", "grade.ts"],
     "mat": ["paint.ts", "build.ts"],
     "char": ["toon.ts", "cast.ts", "cardshade.ts"],
     "post": ["ink.ts", "Bridge.tsx", "lensblur.ts"],
 }
-which = sys.argv[1].split(",") if len(sys.argv) > 1 else list(OWN)
-bak = os.path.join(ROOT, "backup", time.strftime("bridge_%Y%m%d_%H%M%S"))
+
+p = argparse.ArgumentParser(description="Merge owned sandbox files back into main video folder.")
+p.add_argument("--root", default=os.environ.get("BRIDGE_PROJECT_ROOT", "."), help="Project root (default: .)")
+p.add_argument("--name", default="bridge", help="Short folder name under src/videos/ (default: bridge)")
+p.add_argument("boxes", nargs="?", default=",".join(OWN), help="Comma-separated sandbox roles")
+args = p.parse_args()
+
+ROOT = os.path.abspath(args.root)
+MAIN = os.path.join(ROOT, "src/videos", args.name)
+which = [b for b in args.boxes.split(",") if b]
+bak = os.path.join(ROOT, "backup", time.strftime(f"{args.name}_%Y%m%d_%H%M%S"))
 shutil.copytree(MAIN, bak)
 print("backup ->", bak)
 for box in which:
-    src = os.path.join(ROOT, f"src/videos/bridge_{box}")
+    src = os.path.join(ROOT, "src/videos", f"{args.name}_{box}")
     for f in OWN[box]:
         a, b = os.path.join(src, f), os.path.join(MAIN, f)
         if not os.path.exists(a):
