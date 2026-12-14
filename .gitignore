@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# renders, stills and QA frames (regenerate with `npm run render:*`)
+out/
+
+# Python bytecode / virtual envs
+__pycache__/
+*.py[cod]
+.venv/
+
+# generated audio: recreate with `npm run score` (sourced from templates/audio)
+public/bridge/*_score.wav
+
+# unused formats from the Kenney kit (only the root *.glb files are loaded by world.ts)
+public/bridge/kenney/Isometric/
+public/bridge/kenney/Models/
+public/bridge/kenney/Side/
+public/bridge/kenney/Textures/
+
+# OS cruft
+.DS_Store
+Thumbs.db

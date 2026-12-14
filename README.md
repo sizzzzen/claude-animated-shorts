@@ -16,6 +16,7 @@ Proven on **The Bridge That Fell for a Song**, a 67.5 s short about the 1831 Bro
 | `GEMINI.md` | Google Gemini workflow manual (creative writing, storyboarding, camera/character direction, multimodal QA) |
 | `agent-skills/cartoon-3d-short/SKILL.md` | Portable production skill with calibrated visual/audio benchmarks & readability traps |
 | `docs/SETUP_AND_EXECUTION.md` | Dependency audit, AI Studio preview vs. local workstation MP4/audio build instructions |
+| `docs/BRIDGE_RENDER.md` | Runbook for the bridge deliverables: score generation, all four render commands, EDL sync contract, loudness targets, QA |
 | `SKILL.md` | Root skill pointer synced to `agent-skills/cartoon-3d-short/SKILL.md` |
 | `src/` & root Vite configs | Browser preview app (`@remotion/player` on port `3000`) |
 | `templates/bridge/` | Full reusable source of the bridge short: world, characters, ink, lens blur, grade, story/camera |
@@ -42,6 +43,13 @@ Open port `3000` to scrub and play `BridgeShort` live via `@remotion/player`.
 2. Let Gemini handle **story research, narration script, beat sheet, camera/DOF planning (`story.ts`), scene/prop layout (`build.ts`), character direction (`cast.ts` / `toon.ts`), audio cue mapping, and visual QA**.
 3. Keep all pixel rendering deterministic inside **Three.js + Remotion** (`templates/bridge/Bridge.tsx`) and local audio synthesis inside **Python DSP** (`templates/audio/`).
 4. See `docs/SETUP_AND_EXECUTION.md` for full local 2K MP4 rendering (`npx remotion render`), FFmpeg muxing, Python audio mixing, and automated QA (`short_qa.py`) setup.
+
+### 3. Render the scored cuts
+```bash
+npm run score          # synthesise + master the recut and teaser scores
+npm run render:all     # 9:16, 16:9 and 1:1 recut masters + the 15 s teaser
+```
+`docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
 
 ---
 

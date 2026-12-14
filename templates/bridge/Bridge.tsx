@@ -8,11 +8,11 @@
 // Place changes crossfade by stacking a second canvas for the fade frames; the hook ends on a 4-frame white flash.
 import React, { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { AbsoluteFill, continueRender, delayRender, getInputProps, useCurrentFrame } from "remotion";
+import { AbsoluteFill, continueRender, delayRender, getInputProps, useCurrentFrame, useVideoConfig } from "remotion";
 import { ThreeCanvas } from "@remotion/three";
 import { useThree } from "@react-three/fiber";
-import { EffectComposer } from "@react-three/postprocessing";
 import { BlendFunction, BloomEffect, ToneMappingEffect, ToneMappingMode } from "postprocessing";
+import { BridgePost } from "./post";
 import { World, loadKit } from "./world";
 import { InkPass, noInkFallback } from "./ink";
 import { LensBlur, GrainEffect } from "./lensblur";
@@ -24,7 +24,7 @@ export const BRIDGE_FRAMES = TOTAL;
 
 /** A/B switches for test stills only (Remotion inputProps `{ post: { ink: false, ... } }`); everything is on by default. */
 type PostToggles = { ink: boolean; lens: boolean; pre: boolean; bloom: boolean; grade: boolean; grain: boolean };
-const toggles = (): PostToggles => ({ ink: true, lens: true, pre: true, bloom: true, grade: true, grain: false, ...((getInputProps() as { post?: Partial<PostToggles> }).post ?? {}) });
+const toggles = (): PostToggles => ({ ink: true, lens: true, pre: true, bloom: false, grade: false, grain: false, ...((getInputProps() as { post?: Partial<PostToggles> }).post ?? {}) });
 
 /** Bloom for emissive sources only (depth.md 6.4). Its MIP chain always starts at 540x960 (half of 1080x1920),
  *  whatever the output size, so the glow keeps the same size relative to the frame (e-fold ~30 px at 1080p,
@@ -39,18 +39,17 @@ const makeBloom = () => {
 
 const fwd = new THREE.Vector3(), fpt = new THREE.Vector3();
 
-const useKit = () => {
+export const useKit = () => {
   const [kit, setKit] = useState<Kit | null>(null);
   const [handle] = useState(() => delayRender("bridge kit"));
   useEffect(() => { loadKit().then((k) => { setKit(k); continueRender(handle); }); }, [handle]);
   return kit;
 };
 
-const Inner: React.FC<{ id: number; kit: Kit }> = ({ id, kit }) => {
-  const f = useCurrentFrame();
+/** One shot rendered at a given source frame. `f` is the film's frame (and the recut maps onto it). */
+const Inner: React.FC<{ id: number; f: number; kit: Kit }> = ({ id, f, kit }) => {
   const { camera, scene } = useThree();
   const world = useMemo(() => new World(kit), [kit]);
-  const target = useMemo(() => new THREE.Vector3(), []);
   const on = useMemo(toggles, []);
   const fx = useMemo(() => ({
     ink: new InkPass(scene, camera as THREE.PerspectiveCamera),
@@ -58,49 +57,52 @@ const Inner: React.FC<{ id: number; kit: Kit }> = ({ id, kit }) => {
     bloom: makeBloom(),
     tone: new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
     grade: new GradeEffect(GRADES.day, GRADE_STRENGTH.day),
-    grain: new GrainEffect({ amount: 0.025, cellPx: 1.5 }), // film grain, OFF by default (inputProps post.grain): the reference measures no grain and it quadruples the file size
+    grain: new GrainEffect({ amount: 0.025, cellPx: 1.5 }),
   }), [camera, scene]);
   useEffect(() => () => fx.ink.dispose(), [fx]);
-  const post = useMemo(() => (
-    <EffectComposer multisampling={4}>
-      {on.ink ? <primitive object={fx.ink} dispose={null} /> : null}
-      {on.lens && on.pre ? <primitive object={fx.lens.pre} dispose={null} /> : null}
-      {on.lens ? <primitive object={fx.lens.main} dispose={null} /> : null}
-      {on.bloom ? <primitive object={fx.bloom} dispose={null} /> : null}
-      <primitive object={fx.tone} dispose={null} />
-      {on.grade ? <primitive object={fx.grade} dispose={null} /> : null}
-      {on.grain ? <primitive object={fx.grain} dispose={null} /> : null}
-    </EffectComposer>
-  ), [fx, on]);
+  /** chain order: [ink (own pass)] -> [lens pre + main (DOF)] -> [bloom + tone + grade] (one merged pass) -> [grain] */
+  const chain = useMemo(() => [
+    on.ink ? fx.ink : null,
+    on.lens && on.pre ? fx.lens.pre : null,
+    on.lens ? fx.lens.main : null,
+    on.bloom ? fx.bloom : null,
+    fx.tone,
+    on.grade ? fx.grade : null,
+    on.grain ? fx.grain : null,
+  ], [fx, on]);
   const cam = camera as THREE.PerspectiveCamera;
-  target.copy(world.update(id, f, cam, scene));
+  const look = world.update(id, f, cam, scene);
   noInkFallback(world.root);
-  // thin-lens focus: distance along the view axis to the shot's focus point (default: the camera's look target)
   const d = dofAt(f);
   cam.getWorldDirection(fwd);
-  if (d.focus) fpt.set(...d.focus(f)); else fpt.copy(target);
+  if (d.focus) fpt.set(...d.focus(f)); else fpt.copy(look);
   fx.lens.focus = Math.max(0.3, fpt.sub(cam.position).dot(fwd));
   fx.lens.cInf = d.cInf;
   gradeFor(fx.grade, SHOTS[id - 1].light);
-  fx.grain.seed = f; // deterministic per frame
+  fx.grain.seed = f;
+  // R3F draws nothing itself here (priority 1): the composer renders the world and the whole chain
   return (
     <>
       <primitive object={world.root} dispose={null} />
-      {post}
+      <BridgePost nodes={chain} multisampling={4} />
     </>
   );
 };
 
 /** test stills only: inputProps `{ post: { dpr: 0.5 } }` forces the WebGL buffer size (R3F clamps dpr to >= 1 by default) */
 const dprOverride = () => (getInputProps() as { post?: { dpr?: number } }).post?.dpr;
-const ShotView: React.FC<{ id: number; kit: Kit; alpha: number }> = ({ id, kit, alpha }) => (
-  <AbsoluteFill style={{ opacity: alpha }}>
-    <ThreeCanvas width={1080} height={1920} {...(dprOverride() ? { dpr: dprOverride() } : {})} shadows gl={{ antialias: false, stencil: false, powerPreference: "high-performance", toneMappingExposure: 1.0 }}
-      camera={{ fov: 40, near: 0.2, far: 1500 }}>
-      <Inner id={id} kit={kit} />
-    </ThreeCanvas>
-  </AbsoluteFill>
-);
+/** A canvas showing one shot of the film. `f` is the source frame of that shot. */
+export const ShotView: React.FC<{ id: number; f: number; kit: Kit; alpha: number }> = ({ id, f, kit, alpha }) => {
+  const { width, height } = useVideoConfig(); // the canvas follows the composition, so 9:16, 16:9 and 1:1 share one world
+  return (
+    <AbsoluteFill style={{ opacity: alpha }}>
+      <ThreeCanvas width={width} height={height} {...(dprOverride() ? { dpr: dprOverride() } : {})} shadows gl={{ antialias: false, stencil: false, powerPreference: "high-performance", toneMappingExposure: 1.0 }}
+        camera={{ fov: 40, near: 0.2, far: 1500 }}>
+        <Inner id={id} f={f} kit={kit} />
+      </ThreeCanvas>
+    </AbsoluteFill>
+  );
+};
 
 export const BridgeShort: React.FC = () => {
   const f = useCurrentFrame();
@@ -109,7 +111,7 @@ export const BridgeShort: React.FC = () => {
   const flash = f >= FLASH_AT && f < FLASH_AT + 4 ? [1, 0.75, 0.45, 0.2][f - FLASH_AT] : 0;
   return (
     <AbsoluteFill style={{ background: "#cfe3f2" }}>
-      {layersAt(f).map((l, i) => <ShotView key={i ? "over" : "base"} id={l.id} kit={kit} alpha={l.alpha} />)}
+      {layersAt(f).map((l, i) => <ShotView key={i ? "over" : "base"} id={l.id} f={f} kit={kit} alpha={l.alpha} />)}
       {flash > 0 && <AbsoluteFill style={{ background: "#ffffff", opacity: flash }} />}
     </AbsoluteFill>
   );
