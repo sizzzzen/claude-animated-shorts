@@ -1,7 +1,9 @@
 // Render a saved studio script from the command line: resolves the script's location + cast from the same
-// public/library JSON the dashboard writes, drops the film payload where Remotion expects it, and renders.
+// public/library JSON the dashboard writes, synthesizes the comedy score (templates/audio/studio_score.py), drops the
+// film payload where Remotion expects it, and renders picture + embedded audio.
 //   npm run render:studio -- pagi-di-pasar
 //   npm run render:studio -- contoh-sawah --scale=0.5
+//   npm run render:studio -- contoh-sawah --no-score     (silent render, no audio track)
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -9,9 +11,10 @@ import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 const id = args.find((a) => !a.startsWith("-"));
 if (!id) {
-  console.error("pakai: npm run render:studio -- <id-naskah> [--scale=0.5]");
+  console.error("pakai: npm run render:studio -- <id-naskah> [--scale=0.5] [--no-score]");
   process.exit(1);
 }
+const noScore = args.includes("--no-score");
 
 const LIB = path.join("public", "library");
 const read = (kind) =>
@@ -24,15 +27,26 @@ const location = read("locations").find((l) => l.id === script.locationId);
 if (!location) { console.error(`lokasi "${script.locationId}" tidak ada di ${LIB}/locations`); process.exit(1); }
 const characters = read("characters").filter((c) => script.cast.some((e) => e.characterId === c.id));
 
+// the comedy score: synthesized offline from the script JSON, written to public/library/audio/<id>.wav
+let audio;
+if (!noScore) {
+  console.log(`\nmembuat skor komedi untuk ${id} ...`);
+  const score = spawnSync(process.env.PYTHON || "python", [path.join("templates", "audio", "studio_score.py"), id], { stdio: "inherit" });
+  if (score.status !== 0) { console.error("gagal membuat skor audio"); process.exit(score.status ?? 1); }
+  const wav = path.join(LIB, "audio", `${id}.wav`);
+  if (!fs.existsSync(wav)) { console.error(`skor tidak ditemukan: ${wav}`); process.exit(1); }
+  audio = `library/audio/${id}.wav`;
+}
+
 const films = path.join(LIB, "films");
 fs.mkdirSync(films, { recursive: true });
 const propsFile = path.join(films, `${id}.json`);
-fs.writeFileSync(propsFile, `${JSON.stringify({ script, location, characters }, null, 2)}\n`);
+fs.writeFileSync(propsFile, `${JSON.stringify({ script, location, characters, ...(audio ? { audio } : {}) }, null, 2)}\n`);
 
 const outFile = path.join("out", "naskah", `${id}.mp4`);
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
-const extra = args.filter((a) => a.startsWith("-"));
+const extra = args.filter((a) => a.startsWith("-") && a !== "--no-score");
 const cmd = ["remotion", "render", "src/remotion.tsx", "StudioFilm", outFile, `--props=${propsFile}`, "--gl=angle", "--concurrency", "3", ...extra];
-console.log(`\n${propsFile} -> ${outFile}\n`);
+console.log(`\n${propsFile} -> ${outFile}${audio ? ` (audio: ${audio})` : " (senyap)"}\n`);
 const r = spawnSync("npx", cmd, { stdio: "inherit", shell: true });
 process.exit(r.status ?? 1);

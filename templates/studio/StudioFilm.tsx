@@ -3,7 +3,7 @@
 // exactly what the CLI will render. Engine, post chain and look are shared with the hand-authored packs.
 import React, { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { AbsoluteFill, continueRender, delayRender, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { ThreeCanvas } from "@remotion/three";
 import { useThree } from "@react-three/fiber";
 import { BlendFunction, BloomEffect, ToneMappingEffect, ToneMappingMode } from "postprocessing";
@@ -90,6 +90,7 @@ export const StudioFilm: React.FC<FilmProps> = (props) => {
   if (!kit) return null;
   return (
     <AbsoluteFill style={{ background: props.location.waktu === "pagi" ? "#ffe0b8" : "#ffcf94" }}>
+      {props.audio ? <Audio src={staticFile(props.audio)} /> : null}
       <ShotView props={props} f={f} kit={kit} />
     </AbsoluteFill>
   );

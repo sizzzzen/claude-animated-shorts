@@ -9,11 +9,13 @@ import type { FilmJob, Library } from "./api";
 import { deleteDoc, prepareFilm, saveDoc } from "./api";
 import { keep } from "./keep";
 
-const filmFor = (script: ScriptSpec, lib: Library): FilmProps | null => {
+/** audio forces/removes the score (undefined = use the library's list of synthesized scores) */
+const filmFor = (script: ScriptSpec, lib: Library, audio?: string | null): FilmProps | null => {
   const location = lib.locations.find((l) => l.id === script.locationId) ?? lib.locations[0];
   if (!location) return null;
   const characters = lib.characters.filter((c) => script.cast.some((e) => e.characterId === c.id));
-  return { location, characters, script };
+  const a = audio !== undefined ? audio : script.id && lib.audio?.includes(script.id) ? `library/audio/${script.id}.wav` : null;
+  return { location, characters, script, ...(a ? { audio: a } : {}) };
 };
 
 /** the three shots a character plays; old documents only name one action */
@@ -81,6 +83,18 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
   };
   const patchLapak = (p: Partial<SetPiece>) =>
     set({ set: (draft?.set ?? []).map((s) => (s.kind === "lapak-ayam" ? { ...s, ...p } : s)) });
+  const twist = draft?.twist;
+  const setTwist = (on: boolean) => {
+    if (!draft) return;
+    setMsg(""); setErr("");
+    if (!on) {
+      setDraft((d) => { if (!d) return d; const next = { ...d }; delete next.twist; return next; });
+      return;
+    }
+    setDraft((d) => (d ? { ...d, twist: { characterId: d.cast[0]?.characterId ?? "", action: "menawarkan", at: Math.round(d.seconds * 0.75 * 10) / 10 } } : d));
+  };
+  const patchTwist = (p: Partial<NonNullable<ScriptSpec["twist"]>>) =>
+    setDraft((d) => (d && d.twist ? { ...d, twist: { ...d.twist, ...p } } : d));
   const addCast = () => {
     const used = new Set(draft?.cast.map((c) => c.characterId));
     const next = lib.characters.find((c) => !used.has(c.id)) ?? lib.characters[0];
@@ -122,9 +136,10 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
       await saveDoc("scripts", doc);
       await reload();
       setDraft(doc);
-      setShown(filmFor(doc, lib));
+      setShown(filmFor(doc, lib, null));
       const j = await prepareFilm(doc.id);
       setJob(j);
+      setShown(filmFor(doc, lib, j.audio ?? null));
       setMsg(`Tersimpan: public/library/scripts/${doc.id}.json`);
       setMissing([]);
     } catch (e) { setErr(String(e instanceof Error ? e.message : e)); }
@@ -166,8 +181,9 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <button className="btn ghost" onClick={refresh} disabled={!draft}>Pratinjau</button>
             </div>
             <p className="note" style={{ margin: "8px 0 0" }}>
-              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri, marah, kaget, takut, usil, malu),
-              lokasi, durasi, dan lapak ayam. Urutan kejadian (datang → usil → marah) dipetakan ke tiga shot.
+              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri, marah, kaget, takut, usil, malu, menawarkan),
+              lokasi, durasi, dan lapak ayam. Urutan kejadian (datang → usil → marah) dipetakan ke tiga shot; kata seperti
+              "diskon" / "setengah harga" / "obral" memicu plot twist komedi di shot terakhir.
             </p>
             {!!missing.length && <div className="warn" style={{ marginTop: 10 }}><b>Perlu dilengkapi:</b> {missing.join(" · ")}</div>}
           </div>
@@ -283,6 +299,36 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
 
               <div className="hr" />
               <div className="row wrap">
+                <label className="chip" style={{ cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!twist} onChange={(e) => setTwist(e.target.checked)} />
+                  plot twist komedi
+                </label>
+                {twist && (
+                  <>
+                    <select value={twist.characterId} title="siapa yang berubah"
+                      onChange={(e) => patchTwist({ characterId: e.target.value })}>
+                      {draft.cast.map((c) => (
+                        <option key={c.characterId} value={c.characterId}>{castName(c.characterId)}</option>
+                      ))}
+                    </select>
+                    <select value={twist.action} title="aksi setelah berbalik"
+                      onChange={(e) => patchTwist({ action: e.target.value as Action })}>
+                      {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select>
+                    <label className="chip">
+                      mulai <input type="number" step={0.1} min={0.5} max={draft.seconds - 0.3} style={{ width: 64 }} value={twist.at}
+                        onChange={(e) => patchTwist({ at: Number(e.target.value) })} /> detik
+                    </label>
+                  </>
+                )}
+              </div>
+              <p className="note" style={{ marginBottom: 0 }}>
+                Plot twist: mulai detik itu karakter terpilih mengganti aksinya di shot terakhir (mis. Bu Dwi marah → menawarkan
+                ayam yang jatuh setengah harga). Skor komedi otomatis berbalik di detik yang sama (swell → ka-ching → jingle).
+              </p>
+
+              <div className="hr" />
+              <div className="row wrap">
                 <button className="btn primary" onClick={save} disabled={busy}>Simpan & siapkan render</button>
                 {draft.id && <button className="btn danger" onClick={remove} disabled={busy}>Hapus</button>}
                 <span className="grow" />
@@ -302,9 +348,19 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 <button className="btn" onClick={copy}>Salin perintah</button>
                 <span className="note">props: {job.propsFile} · {job.frames} frame · output {job.outFile}</span>
               </div>
-              <p className="note" style={{ marginBottom: 0 }}>
-                Film studio belum punya trek audio: render ini senyap. Musik/skor menyusul.
-              </p>
+              {job.scoreError ? (
+                <div className="warn" style={{ marginTop: 10 }}><b>Skor gagal dibuat:</b> {job.scoreError}</div>
+              ) : job.audio ? (
+                <p className="note" style={{ marginBottom: 0 }}>
+                  Audio: public/{job.audio} — skor komedi + SFX disintesis offline dari naskah ini dan tertanam di MP4.
+                  Perintah di atas menjalankan <code>templates/audio/studio_score.py</code> lebih dulu.
+                </p>
+              ) : (
+                <p className="note" style={{ marginBottom: 0 }}>
+                  Belum ada trek audio untuk naskah ini. Simpan ulang untuk membuat skor komedi, atau jalankan perintah render
+                  (skor dibuat otomatis oleh <code>scripts/studio_render.mjs</code>).
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -337,7 +393,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             <div className="playerbox" style={{ borderColor: film?.location.waktu === "pagi" ? "#7a5a33" : "#4a3520" }}>
               {film ? (
                 <Player
-                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title })}
+                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title, set: film.script.set, tw: film.script.twist, a: film.audio })}
                   component={StudioFilm}
                   durationInFrames={studioFrames(film)}
                   compositionWidth={1080}
@@ -358,6 +414,8 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             </div>
             <p className="note" style={{ marginBottom: 0 }}>
               {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${actsOf(c).join(" → ")}`).join("  /  ") : "tanpa pemain"}
+              {film?.script.twist ? `  ·  twist: ${castName(film.script.twist.characterId)} → ${film.script.twist.action} @${film.script.twist.at}s` : ""}
+              {film?.audio ? `  ·  ♪ ${film.audio}` : "  ·  senyap"}
             </p>
           </div>
         </div>

@@ -2,10 +2,14 @@
 // public/library/<kind>/<id>.json, so the render CLI and the dashboard never drift apart.
 import type { CharacterSpec, LibKind, LocationSpec, ScriptSpec } from "../../templates/studio/spec";
 
-export type Library = { characters: CharacterSpec[]; locations: LocationSpec[]; scripts: ScriptSpec[] };
+export type Library = {
+  characters: CharacterSpec[]; locations: LocationSpec[]; scripts: ScriptSpec[];
+  /** ids of scripts whose comedy score WAV already exists under public/library/audio */
+  audio?: string[];
+};
 export type DocOf = { characters: CharacterSpec; locations: LocationSpec; scripts: ScriptSpec };
 
-export type FilmJob = { propsFile: string; outFile: string; frames: number; command: string };
+export type FilmJob = { propsFile: string; outFile: string; frames: number; command: string; audio?: string | null; scoreError?: string };
 
 const call = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, init);

@@ -257,6 +257,15 @@ const actOf = (a: Action, u: number, t: number) => {
       tilt = -1.2;
       look = -0.2;
       break;
+    case "menawarkan":
+      // sales mode: beaming, hoisting a piece of goods beside the head, other palm open toward the customer
+      expr = "grin";
+      pose = "offer";
+      wave = Math.sin(2 * Math.PI * 1.5 * t);
+      headTilt = -4;
+      tilt = 1.3 + 0.8 * Math.sin(2 * Math.PI * 1.2 * t);
+      look = -0.22;
+      break;
     case "berlari":
       expr = "grin";
       headTilt = -3;
@@ -309,6 +318,9 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
         back = clamp01((t - knockAt - 0.45) / 0.4) * 0.18;
       } else if (act === "berdiri" || act === "berjalan" || act === "berlari") settleInto(0.7, "berdiri");
     }
+    // the scripted plot twist: from `twist.at` on, that character drops the shot's action and plays the turn
+    const tw = tl.props.script.twist;
+    if (tw && e.characterId === tw.characterId && t >= tw.at) act = tw.action;
     const x = at[0], z = at[2] + back;
     const moving = act === "berjalan" || act === "berlari";
     const run = act === "berlari";
@@ -320,7 +332,7 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
       mode: moving ? (run ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave, pose,
       reach: act === "usil" ? lean : undefined,
       blink, facing: e.facing, lift: run ? 70 : 55, phase,
-      prop: ch.prop === "spool" && !moving ? "spool" : null,
+      prop: act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
     };
     // the packs keep every speaker in the front drawing (profile is only for a hero turn): a library character is
     // always recognisable, whichever direction it walks

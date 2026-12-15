@@ -18,6 +18,9 @@ public/bridge/*_score.wav
 # render payloads written per script by the studio (the library documents are the source of truth)
 public/library/films/
 
+# studio comedy scores: synthesized per script by templates/audio/studio_score.py (render:studio / dashboard save)
+public/library/audio/
+
 # unused formats from the Kenney kit (only the root *.glb files are loaded by world.ts)
 public/bridge/kenney/Isometric/
 public/bridge/kenney/Models/

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -27,6 +28,7 @@ const fileOf = (k: Kind, id: string) => path.join(dirOf(k), `${id}.json`);
 /** first run: the library opens with a small, consistent company (the seed docs in templates/studio/seed.ts) */
 const ensureLibrary = () => {
   fs.mkdirSync(path.join(LIB, "films"), { recursive: true });
+  fs.mkdirSync(path.join(LIB, "audio"), { recursive: true });
   for (const k of KINDS) {
     fs.mkdirSync(dirOf(k), { recursive: true });
     if (fs.readdirSync(dirOf(k)).some((f) => f.endsWith(".json"))) continue;
@@ -38,6 +40,17 @@ const readKind = <T,>(k: Kind): T[] =>
   fs.existsSync(dirOf(k))
     ? fs.readdirSync(dirOf(k)).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(dirOf(k), f), "utf8")) as T)
     : [];
+
+/** synthesize the script's comedy score (templates/audio/studio_score.py) into public/library/audio/<id>.wav */
+const scoreAudio = (id: string) => {
+  const py = process.env.PYTHON || "python";
+  const r = spawnSync(py, [path.join("templates", "audio", "studio_score.py"), id], { cwd: ROOT, encoding: "utf8" });
+  const wav = path.join(LIB, "audio", `${id}.wav`);
+  if (r.status !== 0 || !fs.existsSync(wav)) {
+    return { audio: undefined as string | undefined, error: (r.stderr || r.stdout || "skor gagal").trim().split(/\r?\n/).slice(-4).join(" | ") };
+  }
+  return { audio: `library/audio/${id}.wav`, error: "" };
+};
 
 const readBody = (req: import("node:http").IncomingMessage) => new Promise<Record<string, unknown>>((done, fail) => {
   let s = "";
@@ -71,6 +84,10 @@ const studioLibrary = () => ({
               characters: readKind<CharacterSpec>("characters"),
               locations: readKind<LocationSpec>("locations"),
               scripts: readKind<ScriptSpec>("scripts"),
+              // scripts whose comedy score has been synthesized (so the dashboard preview can play it)
+              audio: fs.existsSync(path.join(LIB, "audio"))
+                ? fs.readdirSync(path.join(LIB, "audio")).filter((f) => f.endsWith(".wav")).map((f) => f.slice(0, -4))
+                : [],
             });
           }
           if (parts[0] === "library" && isKind(parts[1])) {
@@ -94,13 +111,17 @@ const studioLibrary = () => ({
             const location = readKind<LocationSpec>("locations").find((l) => l.id === script.locationId);
             if (!location) return send(res, 404, { error: "lokasi naskah tidak ada" });
             const characters = readKind<CharacterSpec>("characters").filter((c) => script.cast.some((e) => e.characterId === c.id));
-            const props: FilmProps = { script, location, characters };
+            // synthesize the comedy score next to the payload so the preview player has sound too
+            const { audio, error: scoreError } = scoreAudio(script.id);
+            const props: FilmProps = { script, location, characters, ...(audio ? { audio } : {}) };
             fs.mkdirSync(path.join(LIB, "films"), { recursive: true });
             fs.writeFileSync(path.join(LIB, "films", `${script.id}.json`), `${JSON.stringify(props, null, 2)}\n`);
             return send(res, 200, {
               propsFile: `public/library/films/${script.id}.json`,
               outFile: `out/naskah/${script.id}.mp4`,
               frames: Math.round(script.seconds * 30),
+              audio: audio ?? null,
+              scoreError: scoreError || undefined,
               command: filmCommand(script.id),
             });
           }

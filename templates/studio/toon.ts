@@ -443,7 +443,7 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
 // ---------------- bodies ----------------
 export type Arms = [P2[], P2[]];
 /** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck) */
-export type Prop = null | "icecream" | "shako" | "spool" | ["hammer", number];
+export type Prop = null | "icecream" | "shako" | "spool" | "ayam" | ["hammer", number];
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
   adult: { a: 118, torso: 1.1, legs: 1.4, tw: 0.8 },
@@ -456,8 +456,9 @@ export type FrontOpts = {
   prop?: Prop; tilt?: number; headTilt?: number; wave?: number;
   /** two-arm gestures the script can ask for: shock = hands up, guard = hands in front of the chest,
    *  clasp = hands together at the waist, reach = both hands out in front, sweep = one arm across the tabletop,
-   *  scold = left hand on the hip + right arm up and pointing at the culprit */
-  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold";
+   *  scold = left hand on the hip + right arm up and pointing at the culprit,
+   *  offer = right hand hoisting a piece of goods up beside the head + left hand open toward the customer */
+  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold" | "offer";
   /** 0..1 extension for `sweep`: 0 = arm at the side, 1 = hand on the goods */
   reach?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
@@ -576,6 +577,12 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     arms.push({ pts: [L, [tcx - 1.18 * T.a - 8 * u, L[1] + 0.5 * HH], [tcx - 0.55 * T.a, torsoBot - 0.04 * HH]], front: true });
     const S = sh(1), j = wave ?? 0;
     arms.push({ pts: [S, [tcx + 1.72 * T.a + 12 * u, S[1] + 0.02 * HH], [tcx + 2.66 * T.a + 22 * u + 4 * u * j, chin - 0.02 * HH - 7 * u * j]], front: false });
+  } else if (pose === "offer") {
+    // sales mode: right hand hoists the goods up beside the head, left palm opens toward the customer
+    const S = sh(1), bob = 4 * u * (wave ?? 0);
+    arms.push({ pts: [S, [tcx + 1.3 * T.a + 12 * u, S[1] - 0.14 * HH + bob], [tcx + 1.52 * T.a + 24 * u, chin - 0.6 * HH + bob]], front: false });
+    const L = sh(-1);
+    arms.push({ pts: [L, [tcx - 1.1 * T.a - 8 * u, L[1] + 0.38 * HH], [tcx - 1.66 * T.a - 20 * u, L[1] + 0.24 * HH]], front: true });
   }
   else {
     arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
@@ -670,6 +677,14 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       p.poly(Rh([[hx - 12 * u, hy - 58 * u], [hx + 20 * u, hy - 58 * u], [hx + 20 * u, hy - 42 * u], [hx - 12 * u, hy - 42 * u]]), "#7d848c", 2.2 * u);
       p.dot(hx, hy, 5.5 * u);
     }
+  }
+  if (prop === "ayam") { // raw chicken piece hoisted by the right hand (offer pose), drawn like the stall's goods
+    const [hx, hy] = arms[1].pts[2];
+    p.ell(hx + 19 * u, hy - 53 * u, 7.5 * u, 6 * u, "#f2e6cc", 2 * u, 0, 360, -35); // knuckle of the bone
+    p.band([[hx + 6 * u, hy - 24 * u], [hx + 16 * u, hy - 47 * u]], "#f2e6cc", 5.5 * u, 2 * u, "round");
+    p.ell(hx, hy - 17 * u, 21 * u, 16 * u, "#dd8b73", 2.4 * u, 0, 360, -18); // flesh
+    p.ell(hx - 6 * u, hy - 22 * u, 10 * u, 5.5 * u, "#f4d9a3", 0, 0, 360, -24); // skin patch
+    p.dot(hx, hy, 5.5 * u);
   }
   if (prop === "shako") { // carried by the left hand
     const [hx, hy] = arms[0].pts[2];

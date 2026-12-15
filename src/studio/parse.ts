@@ -306,6 +306,7 @@ export const ACT_WORDS: [RegExp, Action][] = [
   [/\b(melambai|lambai|menyapa)\b/, "melambai"],
   [/\b(tertawa|ketawa|ngakak|tersenyum)\b/, "tertawa"],
   [/\b(menunjuk|tunjuk|menunjuk ke)\b/, "menunjuk"],
+  [/\b(menawarkan|tawarkan|menawari|promo|obral)\b/, "menawarkan"],
   [/\b(marah|kesal|geram|mengomel|memarahi|memaki)\b/, "marah"],
   [/\b(kaget|terkejut)\b/, "kaget"],
   [/\b(malu|tersipu)\b/, "malu"],
@@ -320,6 +321,10 @@ export const ACT_WORDS: [RegExp, Action][] = [
 const ARRIVAL_RE = /\b(berlari|lari|berkejar|berjalan|jalan|melangkah|menghampiri|mendekat|datang)\b/;
 const MESS_RE = /\b(usil|jahil|iseng|mengganggu|berantakan|menjatuhkan|menumpahkan|merusak|mengacak)\b/;
 const ANGER_RE = /\b(marah|kesal|geram|mengomel|memarahi|memaki)\b/;
+/** reaction verbs: a clause that only reacts, coming after a mischief/anger clause, belongs to the last shot */
+const REACTION_RE = /\b(kaget|terkejut|malu|tersipu|takut|bersembunyi|ngumpet|tertawa|ketawa|ngakak|menawarkan|tawarkan|menawari)\b/;
+/** a discount keyword flips the angry seller into sales mode: the scripted comedy plot twist */
+const DISCOUNT_RE = /\b(diskon|setengah harga|potongan harga|murah|obral|promo|tawar)\b/;
 const beatOf = (c: string) => (ANGER_RE.test(c) ? 2 : MESS_RE.test(c) ? 1 : ARRIVAL_RE.test(c) ? 0 : 0);
 
 /** the action a clause gives a character: the first verb that follows the name (so an object named later gets no action) */
@@ -374,16 +379,23 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
   const cast: CastEntry[] = [];
   const explicit: boolean[][] = [];
   const used = new Set<string>();
+  // how far into the story the clauses have travelled: a bare reaction clause ("bu susi kaget") that comes after
+  // the mischief or the anger is the third-shot reaction, not the arrival
+  const clBeat = cl.map((raw) => beatOf(norm(raw)));
+  const reached: number[] = [];
+  for (let i = 0, m = 0; i < clBeat.length; i++) { reached[i] = m; m = Math.max(m, clBeat[i]); }
   for (const ch of found) {
     if (used.has(ch.id)) continue;
     used.add(ch.id);
     // read the character's own clauses in story order: arrival -> mischief -> anger
     const acts: (Action | null)[] = [null, null, null];
     const exp = [false, false, false];
-    for (const raw of cl) {
+    for (let ci = 0; ci < cl.length; ci++) {
+      const raw = cl[ci];
       const a = ownAction(ch, raw);
       if (!a) continue;
-      const b = beatOf(norm(raw));
+      let b = clBeat[ci];
+      if (b === 0 && reached[ci] > 0 && REACTION_RE.test(norm(raw))) b = 2;
       if (!acts[b]) { acts[b] = a; exp[b] = true; }
     }
     // gaps: stand until the first scripted beat, and after a walk the character has arrived and stops
@@ -452,6 +464,17 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
     if (explicit[i][2]) return;
     c.actions![2] = c.actions![1] === "usil" ? "takut" : "malu";
   });
+
+  // the comedy plot twist: a discount turns the seller into sales mode late in the last shot, before the crane
+  const twistChar = set?.[0]?.characterId ?? cast[0]?.characterId;
+  const twist = has(p, DISCOUNT_RE) && twistChar
+    ? { characterId: twistChar, action: "menawarkan" as Action, at: Math.round(seconds * 0.75 * 10) / 10 }
+    : undefined;
+  if (twist) {
+    const te = cast.find((c) => c.characterId === twist.characterId);
+    // the seller has to be angry or stern before the turn (never already offering)
+    if (te && te.actions![2] === "menawarkan") te.actions![2] = anger ? "marah" : "berdiri";
+  }
   if (!cast.length) missing.push("sebut nama karakter (contoh: \"Pak Budi melambai\")");
 
   const names = cast.length ? cast.map((c) => characters.find((x) => x.id === c.characterId)?.name ?? "") : ["Warga"];
@@ -466,6 +489,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
       locationId: location?.id ?? "",
       cast,
       ...(set ? { set } : {}),
+      ...(twist ? { twist } : {}),
       seconds,
       createdAt: "",
     },

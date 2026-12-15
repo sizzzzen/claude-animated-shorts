@@ -199,7 +199,7 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
 |---|---|---|
 | `CharacterSpec` | `public/library/characters/` | `outfit` (the exact `Outfit` toon.ts draws) + `seed` (head shape 1..7) + `scale` |
 | `LocationSpec` | `public/library/locations/` | `kind` (`sawah` / `pasar`), `waktu` (`senja` / `pagi`), `props` flags, `seed` |
-| `ScriptSpec` | `public/library/scripts/` | `locationId`, `cast` (character + per-shot `actions` + ground `at` + facing), `set` (a `lapak-ayam` and when it is knocked over), `seconds` (12/15/18) |
+| `ScriptSpec` | `public/library/scripts/` | `locationId`, `cast` (character + per-shot `actions` + ground `at` + facing), `set` (a `lapak-ayam` and when it is knocked over), `twist` (a mid-shot turn for one character), `seconds` (12/15/18) |
 
 - **One composition.** `StudioFilm` takes `{ location, characters, script }` (a `FilmProps`), builds the world and a
   `makeTimeline` from it, and renders three equal shots (wide → medium → close that cranes). `calculateMetadata`
@@ -209,9 +209,11 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   bounds, so two people 4 m apart and one person alone both stay framed.
 - **Three shots, three actions.** A cast entry still has one `action` (old scripts keep working), but the studio writes
   `actions: [Action, Action, Action]` so a character can arrive, do something, then react. The vocabulary is
-  `berdiri | melambai | tertawa | menunjuk | berjalan | berlari | marah | kaget | takut | usil | malu`. The new ones
-  are poses, not just faces: *marah* = hand on the hip + pointing arm, *kaget* = both arms up, *takut* = hands raised in
-  front of the chest, *usil* = one arm reaching up to the goods on the counter, *malu* = hands clasped at the waist. A
+  `berdiri | melambai | tertawa | menunjuk | berjalan | berlari | marah | kaget | takut | usil | malu | menawarkan`. The
+  new ones are poses, not just faces: *marah* = hand on the hip + pointing arm, *kaget* = both arms up, *takut* = hands
+  raised in front of the chest, *usil* = one arm reaching up to the goods on the counter, *malu* = hands clasped at the
+  waist, *menawarkan* = sales mode: beaming, right hand hoisting a raw chicken piece (bone, flesh, skin patch, same
+  palette as the stall) beside the head, left palm open toward the customer. A
   walk or run only moves during the shot that asks for it, so arrival and reaction can share one 15 s film. The wide
   shot also solves its distance from the cast span, so a customer walking in at the left edge is inside the frame from
   frame one instead of being sliced by it.
@@ -223,9 +225,17 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   child the hand rises above the shoulder, because a child's hand only meets a counter that way. At the knock everybody
   gasps, then settles into the reaction the next shot already asks for (the vendor starts scolding, the culprit cowers)
   — so the cut into the close-up lands on a pose the story has earned. Without a `knockAt`, reactions are unchanged.
+- **The comedy plot twist.** `twist: { characterId, action, at }` overrides that character's shot action from film
+  time `at` on (the engine applies it in `cast.ts` after the knock reaction, so it also works without a stall). The
+  parser writes one when the prompt names a discount (*diskon*, *setengah harga*, *potongan harga*, *murah*, *obral*,
+  *promo*, *tawar*): the seller turns to `menawarkan` at 75 % of the film — 11.3 s in a 15 s script, inside the close-up
+  just before the crane lifts at 12.0 s — so the final crane frame is the whole tableau: seller beaming with the
+  chicken, mother and child gasping. A bare reaction clause ("bu susi kaget") after the mischief/anger clause is read as
+  the third-shot reaction rather than the arrival, so those lines also land in shot 3.
 - **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save), *Lokasi* (prompt → flags → live Player
   preview of the real set), *Naskah* (cast, three action selects per player, positions, stall + knock time,
-  title/seconds → Player preview → save → a copyable render command). Previews are the real composition, not mockups.
+  twist toggle + character/action/time, title/seconds → Player preview → save → a copyable render command). Previews
+  are the real composition, not mockups.
 - **Offline prompt parser** (`src/studio/parse.ts`): Indonesian keywords → canonical spec. It reads roles, garments,
   colours, headwear, skin, place kind, time of day and set dressing, and returns whatever it did not understand in
   `unsupported` so the UI can show it instead of dropping it. No network call and no model. For scripts it reads the
@@ -234,7 +244,22 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   stall blocking instead of the generic slots: the seller ends up behind the counter, the culprit ends in reach of the
   basin (using the same walk arithmetic the renderer integrates), and the rest of the family waits on the customer side.
   The lapak's `characterId` is also the film's lead, so the close-up belongs to the seller even if they are not first
-  in the cast list.
+  in the cast list. A discount phrase also becomes the script's `twist` (see above).
+- **The score** (`templates/audio/studio_score.py <id>`): a bouncy 120 bpm C-major comedy cue synthesized offline from
+  the same DSP/instrument/SFX modules as the packs (nothing sampled, nothing downloaded). It reads the script JSON and
+  follows the beats: cheerful oom-pah (tuba, pizzicato "pah" chords, vibes+glock tune, brush/snare, walking footsteps)
+  for the arrival; half-step tiptoe pizzicato + soft whoosh while the culprit reaches; at `knockAt` a crash cymbal,
+  timpani, spring *boing*, basin rattle and three gasps ("whoa" voices for seller, mother, child); mock-serious
+  sad-trombone *wah wah wah waaah* + pomping tuba/snare under the scolding; a reverse-cymbal swell and a snare roll into
+  `twist.at`, where a *ka-ching* cash-register bell + glock sparkle flip the tune into a bright sales jingle with a
+  final button 0.72 s before the end. Market breeze and birds sit underneath. Scripts without a stall or twist still
+  get the theme and the button. Mastered with the house limiter to −15.0 LUFS integrated / −1.2 dBTP, exact length
+  `seconds * 48000` samples; writes `public/library/audio/<id>.wav` and `out/naskah/<id>-score.wav`.
+- **Audio in the picture.** `FilmProps.audio` carries the WAV path under `public/`; `StudioFilm` renders
+  `<Audio src={staticFile(props.audio)} />` next to the scene, so Remotion muxes it into the MP4 (h264 + aac) and the
+  dashboard Player plays it too. The dev API's `/api/film` runs the score script on save (so the preview has sound) and
+  returns `audio` / `scoreError`; `/api/library` lists which scripts already have a WAV. Without `audio` the film stays
+  silent.
 - **The dev API** (`vite.config.ts`, `studio-library` plugin) lists/saves/deletes documents and writes the film payload
   (`public/library/films/<id>.json`, git-ignored). It seeds the library on first run from `templates/studio/seed.ts`.
 - **Render:** copy the command from *Naskah*, or
@@ -243,11 +268,9 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   npm run render:studio -- pagi-di-pasar
   ```
 
-  which resolves the script's location and cast from disk, writes the payload, and calls
-  `remotion render ... StudioFilm ... --props=... --gl=angle --concurrency 3`.
-
-The studio film has **no score yet**: renders are silent on purpose. Add a score module and an `<Audio>` layer to
-`StudioFilm` the same way §4 does before treating a studio film as a finished master.
+  which resolves the script's location and cast from disk, runs `templates/audio/studio_score.py <id>` to synthesize
+  the score, writes the payload with `audio: "library/audio/<id>.wav"`, and calls
+  `remotion render ... StudioFilm ... --props=... --gl=angle --concurrency 3`. Add `--no-score` for a silent render.
 
 QA the studio like a pack, with two additions: typecheck the templates with the explicit flags from §6, and render at
 least one still per location/time-of-day (`sawah` senja and `pasar` pagi use different light presets). The dashboard's

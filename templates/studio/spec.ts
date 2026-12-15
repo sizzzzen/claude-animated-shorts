@@ -8,7 +8,7 @@ export type Build = "kid" | "adult" | "stout";
 export type Waktu = "senja" | "pagi";
 export type LocKind = "sawah" | "pasar";
 export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari"
-  | "marah" | "kaget" | "takut" | "usil" | "malu";
+  | "marah" | "kaget" | "takut" | "usil" | "malu" | "menawarkan";
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berdiri", label: "Berdiri" },
@@ -22,6 +22,7 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "takut", label: "Takut" },
   { id: "usil", label: "Usil" },
   { id: "malu", label: "Malu" },
+  { id: "menawarkan", label: "Menawarkan" },
 ];
 
 export type CharacterSpec = {
@@ -91,16 +92,27 @@ export type ScriptSpec = {
   locationId: string;
   cast: CastEntry[];
   set?: SetPiece[];
+  /** a mid-shot turn for one character: from `at` seconds on they play `action` instead of the shot's action.
+   *  The comedy "plot twist" lives here — the angry vendor suddenly starts offering a discount. */
+  twist?: Twist;
   /** film length; three shots share it evenly */
   seconds: 12 | 15 | 18;
   createdAt: string;
 };
 
-/** the whole render payload: what StudioFilm needs for one film */
+export type Twist = {
+  characterId: string;
+  action: Action;
+  /** film time in seconds when the turn lands */
+  at: number;
+};
+
 export type FilmProps = {
   location: LocationSpec;
   characters: CharacterSpec[];
   script: ScriptSpec;
+  /** optional studio score, a path under public/ (e.g. "library/audio/<id>.wav"); silent when absent */
+  audio?: string;
 };
 
 export type LibKind = "characters" | "locations" | "scripts";
