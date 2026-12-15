@@ -1,0 +1,143 @@
+// The studio's canonical data model. Everything the dashboard creates is stored as one of these three documents in
+// library/ (characters, locations, scripts), and the renderer reads the same documents: a character is an exact
+// Outfit + seed for toon.ts, so Pak Budi is byte-identical in every film that casts him.
+import type { Outfit } from "./toon";
+
+export type V3 = [number, number, number];
+export type Build = "kid" | "adult" | "stout";
+export type Waktu = "senja" | "pagi";
+export type LocKind = "sawah" | "pasar";
+export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari";
+
+export const ACTIONS: { id: Action; label: string }[] = [
+  { id: "berdiri", label: "Berdiri" },
+  { id: "melambai", label: "Melambai" },
+  { id: "tertawa", label: "Tertawa" },
+  { id: "menunjuk", label: "Menunjuk" },
+  { id: "berjalan", label: "Berjalan" },
+  { id: "berlari", label: "Berlari" },
+];
+
+export type CharacterSpec = {
+  id: string;
+  name: string;
+  role: string;
+  prompt: string;
+  /** the render spec: toon.ts draws exactly this */
+  outfit: Outfit;
+  /** head shape seed — 1..7 like the packs; keeps a face recognisable */
+  seed: number;
+  /** world scale: 0.8 for a child, 1 for an adult */
+  scale: number;
+  prop?: "spool" | null;
+  /** what the parser did not understand, shown in the UI instead of being silently dropped */
+  unsupported?: string[];
+  createdAt: string;
+};
+
+export type LocationFlags = {
+  /** the field itself: flooded paddies + bunds (sawah only) */
+  padi: boolean;
+  warung: boolean;
+  bendera: boolean;
+  /** how many stilt houses / market stalls / palms to build */
+  rumah: number;
+  los: number;
+  palem: number;
+};
+
+export type LocationSpec = {
+  id: string;
+  name: string;
+  kind: LocKind;
+  prompt: string;
+  waktu: Waktu;
+  seed: number;
+  props: LocationFlags;
+  unsupported?: string[];
+  createdAt: string;
+};
+
+export type CastEntry = {
+  characterId: string;
+  action: Action;
+  /** ground position on the set, metres */
+  at: [number, number];
+  facing: 1 | -1;
+};
+
+export type ScriptSpec = {
+  id: string;
+  title: string;
+  prompt: string;
+  locationId: string;
+  cast: CastEntry[];
+  /** film length; three shots share it evenly */
+  seconds: 12 | 15 | 18;
+  createdAt: string;
+};
+
+/** the whole render payload: what StudioFilm needs for one film */
+export type FilmProps = {
+  location: LocationSpec;
+  characters: CharacterSpec[];
+  script: ScriptSpec;
+};
+
+export type LibKind = "characters" | "locations" | "scripts";
+
+export const slug = (s: string) =>
+  s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "tanpa-nama";
+
+export const uid = () => Math.random().toString(36).slice(2, 8);
+
+export const newId = (name: string, taken: string[]) => {
+  const base = slug(name);
+  if (!taken.includes(base)) return base;
+  for (let k = 2; k < 999; k++) if (!taken.includes(`${base}-${k}`)) return `${base}-${k}`;
+  return `${base}-${uid()}`;
+};
+
+export const now = () => new Date().toISOString();
+
+/** skins used across the packs (the default sawo matang is toon.ts SKIN) */
+export const SKINS = ["#ebbb92", "#f5c9a0", "#ecd0b6", "#c99067"] as const;
+export const SKIN_LABEL: Record<string, string> = {
+  "#ebbb92": "sawo matang",
+  "#f5c9a0": "langsat",
+  "#ecd0b6": "putih",
+  "#c99067": "gelap",
+};
+
+/** colours the prompt parser knows, Indonesian name -> hex */
+export const COLORS: Record<string, string> = {
+  merah: "#c0392b", merah_tua: "#8e2b23", marun: "#7b2d33",
+  biru: "#2f5fa8", biru_muda: "#6fa8dc", navy: "#26324a", tosca: "#2f8f8a",
+  hijau: "#3f7a4a", hijau_muda: "#7aa85c", hijau_tua: "#2c5a3a",
+  kuning: "#efc23f", emas: "#d9a441", oranye: "#e07b2a", jingga: "#e07b2a",
+  putih: "#efe7d6", krem: "#e8d6b3", hitam: "#2a2320", abu: "#8b8b8b",
+  coklat: "#8a5a34", cokelat: "#8a5a34", ungu: "#6b4a8f", pink: "#d9738f", merah_muda: "#d9738f",
+};
+
+/** outfit presets a prompt can lean on ("seragam", "kebaya", "batik") */
+export const ROLE_PRESETS: Record<string, { role: string; build: Build; outfit: Partial<Outfit>; scale: number }> = {
+  bapak: { role: "bapak", build: "adult", scale: 1, outfit: { jacket: "#77875c", pants: "#2f3a46", boots: "#3a2a20", hat: "peci", batik: "#e8cf98" } },
+  ibu: { role: "ibu", build: "adult", scale: 1, outfit: { jacket: "#c05a6e", pants: "#4a2f3a", boots: "#3a2a20", hat: "hair", hair: "#2a1d1a", batik: "#e3b8a0" } },
+  anak: { role: "anak", build: "kid", scale: 0.8, outfit: { jacket: "#efc23f", pants: "#2f5fa8", boots: "#8a5a3c", hat: "hair", hair: "#221d20", shorts: true } },
+  kakek: { role: "kakek", build: "stout", scale: 1, outfit: { jacket: "#6f6a55", pants: "#33302a", boots: "#2a201a", hat: "peci", batik: "#cfc2a0", moustache: "#d8d4cc" } },
+  nenek: { role: "nenek", build: "stout", scale: 1, outfit: { jacket: "#8b5d63", pants: "#4a3a3c", boots: "#2a201a", hat: "hair", hair: "#c9c4bc", batik: "#e3c9a8" } },
+  pedagang: { role: "pedagang", build: "adult", scale: 1, outfit: { jacket: "#6a7f52", pants: "#3b3f52", boots: "#3a2a20", hat: "peci", batik: "#d8bb84" } },
+  tentara: { role: "tentara", build: "adult", scale: 1, outfit: { jacket: "#357650", pants: "#3d4440", boots: "#2a2320", hat: "shako", belt: "#f1efe6", rifle: true } },
+  pemuda: { role: "pemuda", build: "adult", scale: 1, outfit: { jacket: "#4f7a8a", pants: "#3b4a63", boots: "#e8e2d4", hat: "hair", hair: "#221d20" } },
+  pemudi: { role: "pemudi", build: "adult", scale: 1, outfit: { jacket: "#c9788d", pants: "#4d4a63", boots: "#e8e2d4", hat: "hair", hair: "#2a1d1a" } },
+};
+
+export const defaultFlags = (kind: LocKind): LocationFlags =>
+  kind === "pasar"
+    ? { padi: false, warung: false, bendera: true, rumah: 2, los: 8, palem: 5 }
+    : { padi: true, warung: true, bendera: true, rumah: 3, los: 0, palem: 7 };
+
+export const defaultWaktu = (kind: LocKind): Waktu => (kind === "pasar" ? "pagi" : "senja");
+
+/** three equal shots; the beats inside each are fractions of `seconds` (mirrored by story.ts and the score later) */
+export const shotLength = (seconds: number) => Math.round((seconds * 30) / 3);

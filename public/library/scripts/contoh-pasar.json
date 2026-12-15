@@ -1,0 +1,28 @@
+{
+  "id": "contoh-pasar",
+  "title": "Pagi di Pasar",
+  "locationId": "pasar-pagi",
+  "seconds": 12,
+  "prompt": "Bu Susi menunjuk dagangan, Joko tertawa di pasar pagi",
+  "cast": [
+    {
+      "characterId": "bu-susi",
+      "action": "menunjuk",
+      "at": [
+        -0.9,
+        1.1
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "joko",
+      "action": "tertawa",
+      "at": [
+        1.2,
+        0.9
+      ],
+      "facing": -1
+    }
+  ],
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

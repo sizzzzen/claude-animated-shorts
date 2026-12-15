@@ -1,39 +1,64 @@
-import React from "react";
-import { Player } from "@remotion/player";
-import { BridgeShort, BRIDGE_FRAMES } from "../templates/bridge/Bridge";
+// Studio Kampung: the dashboard over the Remotion/three engine. Three menus (characters, locations, scripts) read and
+// write the same JSON library the render CLI uses; every preview runs through the real StudioFilm composition.
+import React, { useCallback, useEffect, useState } from "react";
+import "./studio/studio.css";
+import { getLibrary } from "./studio/api";
+import type { Library } from "./studio/api";
+import { Karakter } from "./studio/Karakter";
+import { Lokasi } from "./studio/Lokasi";
+import { Naskah } from "./studio/Naskah";
+
+type Tab = "karakter" | "lokasi" | "naskah";
+
+const TABS: [Tab, string][] = [["karakter", "Karakter"], ["lokasi", "Lokasi"], ["naskah", "Naskah"]];
 
 export function App() {
+  const [lib, setLib] = useState<Library | null>(null);
+  const [err, setErr] = useState("");
+  const [tab, setTab] = useState<Tab>("karakter");
+
+  const reload = useCallback(async () => {
+    const next = await getLibrary();
+    setLib(next);
+    setErr("");
+  }, []);
+
+  useEffect(() => {
+    getLibrary().then(setLib).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  }, []);
+
   return (
-    <main
-      style={{
-        width: "100vw",
-        height: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "#0e1014",
-        overflow: "hidden",
-      }}
-    >
-      <Player
-        component={BridgeShort}
-        durationInFrames={BRIDGE_FRAMES}
-        compositionWidth={1080}
-        compositionHeight={1920}
-        fps={30}
-        controls
-        loop
-        clickToPlay
-        spaceKeyToPlayOrPause
-        style={{
-          width: "min(calc(96vh * 9 / 16), 96vw)",
-          height: "min(96vh, calc(96vw * 16 / 9))",
-          borderRadius: 8,
-          overflow: "hidden",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.6)",
-        }}
-      />
-    </main>
+    <div className="shell">
+      <header className="top">
+        <div className="brand"><b>Studio Kampung</b><span>satu mesin, banyak film</span></div>
+        <nav className="tabs">
+          {TABS.map(([id, label]) => (
+            <button key={id} className={`tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+        <div className="counts">
+          {lib ? `${lib.characters.length} karakter · ${lib.locations.length} lokasi · ${lib.scripts.length} naskah` : "memuat perpustakaan…"}
+        </div>
+      </header>
+
+      <main className="main">
+        {err && (
+          <div className="warn" style={{ marginBottom: 14 }}>
+            <b>API perpustakaan tidak menjawab.</b> {err}. Jalankan <b>npm run dev</b> (bukan file statis) supaya
+            dokumen bisa dibaca dan disimpan ke public/library.
+          </div>
+        )}
+        {!lib ? (
+          <div className="note">Memuat…</div>
+        ) : tab === "karakter" ? (
+          <Karakter lib={lib} reload={reload} />
+        ) : tab === "lokasi" ? (
+          <Lokasi lib={lib} reload={reload} />
+        ) : (
+          <Naskah lib={lib} reload={reload} />
+        )}
+      </main>
+    </div>
   );
 }
 

@@ -1,0 +1,28 @@
+{
+  "id": "contoh-sawah",
+  "title": "Pulang ke Sawah",
+  "locationId": "sawah-senja",
+  "seconds": 15,
+  "prompt": "Pak Budi melambai, Joko berlari ke arahnya di sawah saat senja",
+  "cast": [
+    {
+      "characterId": "pak-budi",
+      "action": "melambai",
+      "at": [
+        -1,
+        1
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "joko",
+      "action": "berlari",
+      "at": [
+        2.2,
+        1.4
+      ],
+      "facing": -1
+    }
+  ],
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

@@ -15,6 +15,9 @@ __pycache__/
 # generated audio: recreate with `npm run score` / `npm run score:whistle` (sourced from templates/audio)
 public/bridge/*_score.wav
 
+# render payloads written per script by the studio (the library documents are the source of truth)
+public/library/films/
+
 # unused formats from the Kenney kit (only the root *.glb files are loaded by world.ts)
 public/bridge/kenney/Isometric/
 public/bridge/kenney/Models/

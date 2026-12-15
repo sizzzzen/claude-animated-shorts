@@ -1,0 +1,267 @@
+// The studio cast: the pack's card machinery (canvas pool, lit billboards, contact blobs), driven entirely by the
+// library documents instead of a hand-written vignette. A character is drawn by toon.ts from its stored Outfit + seed,
+// so the same document always produces the same person, at any camera distance (the pool picks a resolution tier).
+import * as THREE from "three";
+import {
+  Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow,
+} from "./toon";
+import { FPS, Timeline, clamp01 } from "./story";
+import { NOINK } from "./ink";
+import { cardShade, blobMaterial, CARD_K } from "./cardshade";
+import type { Action } from "./spec";
+
+// ---------------- canvas pool ----------------
+type Entry = { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; w: number; h: number };
+export type Req = { key: string; w: number; h: number; k: number; draw: (p: Pen) => void; tex?: THREE.CanvasTexture };
+const makeEntry = (w: number, h: number): Entry => {
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  return { cv, tex, w, h };
+};
+export class Pool {
+  private live = new Map<string, Entry>();
+  private free: Entry[] = [];
+  private reqs: Req[] = [];
+  req(key: string, w: number, h: number, k: number, draw: (p: Pen) => void) {
+    const r: Req = { key: `${w}x${h}|${key}`, w, h, k, draw };
+    this.reqs.push(r);
+    return r;
+  }
+  flush() {
+    const want = new Map<string, Req[]>();
+    for (const r of this.reqs) { const l = want.get(r.key); if (l) l.push(r); else want.set(r.key, [r]); }
+    for (const [key, e] of this.live) if (!want.has(key)) { this.live.delete(key); this.free.push(e); }
+    for (const [key, rs] of want) {
+      let e = this.live.get(key);
+      if (!e) {
+        const r = rs[0], i = this.free.findIndex((x) => x.w === r.w && x.h === r.h);
+        e = i >= 0 ? this.free.splice(i, 1)[0] : makeEntry(r.w, r.h);
+        const g = e.cv.getContext("2d")!;
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, e.w, e.h); g.setTransform(r.k, 0, 0, r.k, 0, 0);
+        r.draw(new Pen(g));
+        e.tex.needsUpdate = true;
+        this.live.set(key, e);
+      }
+      for (const r of rs) r.tex = e.tex;
+    }
+    this.reqs = [];
+  }
+}
+
+// ---------------- sprite meshes ----------------
+const blank = (() => { const c = document.createElement("canvas"); c.width = c.height = 2; return new THREE.CanvasTexture(c); })();
+export const SU = 0.00216; // metres per design unit: 1000 units = 2.16 m
+const BODY = (() => { const g = new THREE.PlaneGeometry(600 * SU, 1000 * SU); g.translate(0, (975 - 500) * SU, 0); return g; })();
+const CARD = new THREE.PlaneGeometry(1, 1);
+const ROOTS = new Set<THREE.Object3D>();
+
+/** lit flat character: cardShade() material, receives shadows, casts its silhouette in the golden light */
+export class Actor {
+  mesh: THREE.Mesh; mat: THREE.MeshLambertMaterial; dmat: THREE.MeshDepthMaterial; r: Req | null = null;
+  constructor(parent: THREE.Object3D, geo: THREE.BufferGeometry = BODY) {
+    this.mat = cardShade(new THREE.MeshLambertMaterial({ map: blank, alphaTest: 0.5, side: THREE.DoubleSide }));
+    this.mat.alphaToCoverage = false;
+    this.dmat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: blank, alphaTest: 0.5, side: THREE.DoubleSide });
+    this.mesh = new THREE.Mesh(geo, this.mat);
+    this.mesh.customDepthMaterial = this.dmat;
+    this.mesh.onBeforeRender = (r) => { const rt = r.getRenderTarget(); CARD_K.uPx.value = (rt ? rt.height : r.domElement.height) / 1920; };
+    this.mesh.castShadow = false; this.mesh.receiveShadow = true; this.mesh.visible = false;
+    this.mesh.rotation.order = "YXZ"; this.mesh.renderOrder = 1; this.mesh.layers.set(NOINK);
+    parent.add(this.mesh);
+    ROOTS.add(parent);
+  }
+  bind() { const t = this.r?.tex; if (t) { this.mat.map = t; this.dmat.map = t; } }
+}
+/** unlit effect card: hard cut-out, soft see-through or a multiply ground blob */
+export class Fx {
+  mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; soft: THREE.MeshBasicMaterial; blob: THREE.MeshBasicMaterial; r: Req | null = null;
+  constructor(parent: THREE.Object3D) {
+    this.mat = new THREE.MeshBasicMaterial({ map: blank, alphaTest: 0.5, side: THREE.DoubleSide });
+    this.mat.alphaToCoverage = false;
+    this.soft = new THREE.MeshBasicMaterial({ map: blank, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.blob = blobMaterial(blank);
+    this.mesh = new THREE.Mesh(CARD, this.mat);
+    this.mesh.visible = false; this.mesh.layers.set(NOINK);
+    parent.add(this.mesh);
+  }
+  use(soft: boolean) { this.mesh.material = soft ? this.soft : this.mat; }
+  bind() {
+    const t = this.r?.tex;
+    if (!t) return;
+    if (this.r!.key.includes("|blob|")) {
+      if (t.generateMipmaps) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; }
+      this.blob.map = t; this.mesh.material = this.blob; this.mesh.renderOrder = 0.5;
+    }
+    else { this.mat.map = t; this.soft.map = t; this.mesh.renderOrder = 0; }
+  }
+}
+
+// ---------------- placements ----------------
+export type Place = {
+  key: string; draw: (p: Pen) => void; x: number; y: number; z: number;
+  scale?: number; mirror?: boolean; yaw?: number; geo?: "body"; roll?: number; size?: [number, number, number];
+};
+export type FxPlace = { key: string; cw: number; ch: number; draw: (p: Pen) => void; x: number; y: number; z: number; w: number; h: number; flat?: boolean; rot?: number; soft?: boolean };
+export type CamInfo = { pos: THREE.Vector3; right: THREE.Vector3; sun?: THREE.Vector3 };
+
+const hh = (i: number, s = 0) => { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
+const q = (v: number, n = 120) => Math.round(v * n) / n;
+
+/** drawing resolution by distance (same tiers as the packs: a face is 3x oversampled up close) */
+const tier = (d: number): [number, number, number] =>
+  d < 7 ? [1800, 3000, 3.0] : d < 16 ? [1080, 1800, 1.8] : d < 30 ? [720, 1200, 1.2] : [360, 600, 0.6];
+
+// ---------------- light ----------------
+const SUN = new THREE.Vector3(0.2, 0.1, -0.97).normalize();
+const tmp = new THREE.Vector3();
+let LNAME: "day" | "golden" = "golden";
+const sunOf = (root: THREE.Object3D) => {
+  let s: THREE.DirectionalLight | null = null;
+  root.traverse((o) => { if (!s && o instanceof THREE.DirectionalLight && o.castShadow) s = o; });
+  return s as THREE.DirectionalLight | null;
+};
+const findSun = (cam: CamInfo, out: THREE.Vector3) => {
+  if (cam.sun) return out.copy(cam.sun).normalize();
+  let best: THREE.DirectionalLight | null = null, err = Infinity;
+  for (const r of ROOTS) {
+    if (!r.parent) continue;
+    const s = sunOf(r);
+    if (!s) continue;
+    const d = tmp.copy(s.target.position).sub(cam.pos), e = Math.abs(d.dot(cam.right)) / (d.length() || 1);
+    if (e < err) { err = e; best = s; }
+  }
+  return best ? out.copy(best.position).sub(best.target.position).normalize() : out;
+};
+/** canvas angle the sun comes FROM on an upright card facing the camera, in 45-degree steps */
+const light2D = (cam: CamInfo, mirror: boolean) => {
+  const sx = SUN.dot(cam.right) * (mirror ? -1 : 1), sy = -SUN.y;
+  return Math.round(Math.atan2(sy, sx) / (Math.PI / 4)) * (Math.PI / 4);
+};
+
+// ---------------- life: blinks ----------------
+const LEAD = 2 / FPS;
+const LID = [0.5, 1, 1, 0.5];
+const lidAt = (t: number, i: number, swaps: number[] = []) => {
+  const f = Math.round(t * FPS);
+  for (const ts of swaps) { const k = f - Math.round((ts - LEAD) * FPS) + 1; if (k >= 0 && k < 4) return LID[k]; }
+  let s = Math.round(-60 * hh(i, 9));
+  for (let n = 0; s <= f && n < 400; n++) {
+    const k = f - s;
+    if (k >= 0 && k < 4) return LID[k];
+    s += Math.round(15 + 54 * hh(i * 31 + n, 13));
+  }
+  return 0;
+};
+const fkey = (o: object) => JSON.stringify(o, (_k, v) => (typeof v === "number" ? q(v) : v));
+
+type Who = { o: Outfit; okey: string; seed: number };
+/** one character drawing in the 600 x 1000 design space, sized by distance, lit from the scene's sun */
+const person = (cam: CamInfo, who: Who, x: number, y: number, z: number, view: { side: boolean; mirror: boolean }, fo: FrontOpts, so: SideOpts, scale = 1): Place => {
+  const d = cam.pos.distanceTo(tmp.set(x, y + 1.2, z)) / scale;
+  const [w, h, k] = tier(d);
+  const mirror = view.side && view.mirror, light = light2D(cam, mirror), seed = who.seed;
+  const f2: FrontOpts = { ...fo, light, seed }, s2: SideOpts = { ...so, light, seed };
+  const key = view.side ? `S|${who.okey}|${fkey(s2)}` : `F|${who.okey}|${fkey(f2)}`;
+  return {
+    key, x, y, z, scale, mirror,
+    draw: (p) => (view.side ? bodySide(p, who.o, s2) : bodyFront(p, who.o, f2)),
+    size: [w, h, k],
+  };
+};
+
+/** soft multiply contact pool under the feet */
+const CONTACT: [number, number, number] = [0.24, 0.2, 0.33];
+const TAIL: [number, number, number] = [0.42, 0.44, 0.62];
+const toSrgb = (v: number) => { const c = clamp01(v); return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; };
+const hexOf = (c: [number, number, number], k: number) => "#" + c.map((v) => Math.round(255 * toSrgb(1 - (1 - v) * k)).toString(16).padStart(2, "0")).join("");
+const blob = (out: Stage, x: number, y: number, z: number, sc = 1, k = 1) => {
+  const hl = Math.hypot(SUN.x, SUN.z) || 1, ox = -SUN.x / hl, oz = -SUN.z / hl, rot = Math.atan2(-ox, -oz);
+  if (LNAME === "day") {
+    const el = Math.asin(Math.min(0.99, Math.max(0.1, SUN.y)));
+    const len = Math.min(2.4, Math.max(0.5, 1.6 / Math.tan(el))) * sc, h = len + 0.55 * sc, c = 0.3 * h;
+    const tc = hexOf(TAIL, k);
+    out.fx.push({ key: `blob|shadow|${tc}`, cw: 128, ch: 256, draw: (p) => fxShadow(p, tc), x: x + ox * c, y: y + 0.018, z: z + oz * c,
+      w: 0.72 * sc, h, flat: true, rot });
+  }
+  const cc = hexOf(CONTACT, k);
+  out.fx.push({ key: `blob|contact|${cc}`, cw: 128, ch: 128, draw: (p) => fxContact(p, cc), x: x + ox * 0.03 * sc, y: y + 0.022, z: z + oz * 0.03 * sc,
+    w: 0.52 * sc, h: 0.4 * sc, flat: true, rot });
+};
+
+export type Stage = { places: Place[]; fx: FxPlace[] };
+
+// ---------------- actions: what a library action means on screen ----------------
+/** base expression and body language per action; `u` is film time / film length */
+const actOf = (a: Action, u: number, t: number) => {
+  const settle = clamp01((u - 0.55) / 0.2);
+  let expr: Expr = "smile_closed", headTilt = -2, tilt = 1.1 * Math.sin(2 * Math.PI * 0.24 * t + 0.6), look = 0.06;
+  let wave: number | undefined;
+  switch (a) {
+    case "melambai":
+      expr = settle > 0 ? "grin" : "smile";
+      wave = -1.35 - 0.95 * Math.sin(2 * Math.PI * 1.75 * t);
+      headTilt = -4;
+      look = 0.12;
+      break;
+    case "tertawa":
+      expr = u > 0.45 ? "laugh" : "grin";
+      headTilt = -6;
+      tilt = 1.8 * Math.sin(2 * Math.PI * 0.34 * t);
+      look = 0.04;
+      break;
+    case "menunjuk":
+      expr = "grin";
+      wave = -2.6 + 0.06 * Math.sin(2 * Math.PI * 0.7 * t);
+      headTilt = -3;
+      look = 0.2;
+      break;
+    case "berlari":
+      expr = "grin";
+      headTilt = -3;
+      tilt = 2.6;
+      break;
+    case "berjalan":
+      expr = "smile_closed";
+      headTilt = -2;
+      tilt = 1.6;
+      break;
+    default:
+      expr = settle > 0.6 && u > 0.72 ? "smile" : "smile_closed";
+      headTilt = -2 + 1.4 * Math.sin(2 * Math.PI * 0.21 * t);
+      break;
+  }
+  return { expr, headTilt, tilt, look, wave };
+};
+
+/** everything with a face in shot `id` at time t, built from the script's cast */
+export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
+  const out: Stage = { places: [], fx: [] };
+  const shot = tl.shots.find((s) => Math.round(t * FPS) >= s.a && Math.round(t * FPS) < s.b) ?? tl.shots[tl.shots.length - 1];
+  LNAME = shot.light === "morning" ? "golden" : shot.light;
+  findSun(cam, SUN);
+  const u = clamp01(t / Math.max(0.001, tl.totalSeconds));
+
+  tl.cast.forEach((cp, i) => {
+    const e = cp.entry, ch = cp.ch;
+    const at = cp.at(t);
+    const moving = e.action === "berjalan" || e.action === "berlari";
+    const run = e.action === "berlari";
+    const speed = run ? 2.6 : 1.65;
+    const phase = moving ? q((t * speed) % 1, 120) : 0;
+    const { expr, headTilt, tilt, look, wave } = actOf(e.action, u, t);
+    const blink = lidAt(t, 31 + i * 7);
+    const fo: FrontOpts = {
+      mode: moving ? (run ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave,
+      blink, facing: e.facing, lift: run ? 70 : 55, phase,
+      prop: ch.prop === "spool" && !moving ? "spool" : null,
+    };
+    // the packs keep every speaker in the front drawing (profile is only for a hero turn): a library character is
+    // always recognisable, whichever direction it walks
+    out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1], at[2],
+      { side: false, mirror: false }, fo, {}, ch.scale));
+    blob(out, at[0], at[1], at[2], ch.scale);
+  });
+  return out;
+};

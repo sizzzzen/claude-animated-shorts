@@ -1,0 +1,557 @@
+// The studio set: one three.js scene built from a LocationSpec, posed per frame from a data-driven timeline (story.ts).
+// Sawah is the kampung pack's golden-hour valley (terraces, warung, stilt houses, palms, volcano); Pasar pagi is a new
+// morning market (tarpaulin stalls, baskets, bulbs). Both share the engine's two-tone shading, ink pass, lens and grade,
+// so a studio film is drawn by exactly the same renderer as the hand-authored packs.
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { staticFile } from "remotion";
+import { Batch, V, lam, prop, quad, Kit } from "./build";
+import { cloudHD } from "./paint";
+import { NOINK } from "./ink";
+import { TONE, CHAR, untone, twoTone } from "./shade";
+import { LIGHTS, LOOK, LightPreset } from "./lights";
+import { Pool, Actor, Fx, stage, CamInfo } from "./cast";
+import { FPS, Timeline, makeTimeline } from "./story";
+import type { FilmProps, LocationSpec } from "./spec";
+import {
+  makeMats, Mats, groundQuad, bund, path, rumah, warung, lumbung, masjid, fence, laundry,
+  palm, banana, bamboo, papaya, farmer, stook, clumpTex, strawClumpTex, los, keranjang, karung,
+  lampu, smokeTex, discTex, haloTex, flagMat,
+} from "./kit";
+
+// ---------------- assets ----------------
+const KENNEY = ["tree_oak", "tree_default", "tree_detailed", "tree_fat", "tree-high-round", "tree", "tree_cone",
+  "plant_bushLarge", "plant_bushDetailed", "plant_bush", "hedge", "flower_redA", "flower_yellowA", "flower_purpleA",
+  "grass_large", "grass"];
+let kitP: Promise<Kit> | null = null;
+export const loadKit = () => {
+  if (!kitP) {
+    const loader = new GLTFLoader();
+    kitP = Promise.all(KENNEY.map((n) => loader.loadAsync(staticFile(`bridge/kenney/${n}.glb`)).then((g) => [n, g.scene] as const).catch(() => [n, null] as const)))
+      .then((list) => Object.fromEntries(list.filter((e) => e[1]).map(([n, s]) => [n, s!])) as Kit);
+  }
+  return kitP;
+};
+
+const NEW_VOLCANO: [number, number, number, number, number, number] = [-460, -10, -1600, 330, 300, 1.25];
+
+export class World {
+  root = new THREE.Group();
+  private tl: Timeline;
+  private loc: LocationSpec;
+  private pool = new Pool();
+  private actors: Actor[] = [];
+  private fxs: Fx[] = [];
+  private hemi: THREE.HemisphereLight; private sun: THREE.DirectionalLight; private fill: THREE.DirectionalLight;
+  private sky: THREE.Mesh; private skyMat: THREE.ShaderMaterial;
+  private fog = new THREE.Fog("#ffc47c", 45, 4200);
+  private sunDisc: THREE.Sprite; private sunHalo: THREE.Sprite;
+  private sunCache = new Map<number, THREE.Vector3>();
+  private cloudMaps: Record<string, THREE.Texture[]>;
+  private clouds: THREE.Mesh[] = [];
+  private flag: THREE.Mesh | null = null;
+  private plume: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; k: number }[] = [];
+  private frustum = new THREE.Frustum();
+  private m4 = new THREE.Matrix4(); private v = new THREE.Vector3(); private sph = new THREE.Sphere();
+
+  constructor(props: FilmProps, kit: Kit) {
+    this.tl = makeTimeline(props);
+    this.loc = props.location;
+    const R = this.root, M: Mats = makeMats();
+    const pas = this.loc.kind === "pasar";
+    // ---- sky + light ----
+    this.skyMat = new THREE.ShaderMaterial({
+      uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
+        c3: { value: new THREE.Color() }, c4: { value: new THREE.Color() }, e: { value: new THREE.Vector4() } },
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 c0, c1, c2, c3, c4; uniform vec4 e; varying vec3 vP;
+        void main(){ float el = asin(clamp(normalize(vP).y, -1.0, 1.0));
+          vec3 c = mix(c0, c1, smoothstep(0.0, e.x, el));
+          c = mix(c, c2, smoothstep(e.x, e.y, el));
+          c = mix(c, c3, smoothstep(e.y, e.z, el));
+          c = mix(c, c4, smoothstep(e.z, e.w, el));
+          gl_FragColor = vec4(c, 1.0); }`,
+      side: THREE.BackSide, depthWrite: false, fog: false,
+    });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 48, 24), this.skyMat);
+    this.sky.renderOrder = -1; this.sky.frustumCulled = false; this.sky.layers.set(NOINK);
+    R.add(this.sky);
+    this.sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTex(), color: new THREE.Color(6.0, 4.2, 2.2), fog: false, depthWrite: false }));
+    this.sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: new THREE.Color(1, 1, 1), fog: false, depthWrite: false, depthTest: true,
+      transparent: true, blending: THREE.AdditiveBlending }));
+    this.sunDisc.renderOrder = -0.5; this.sunHalo.renderOrder = 5;
+    for (const m of [this.sunDisc, this.sunHalo]) { m.frustumCulled = false; m.layers.set(NOINK); R.add(m); }
+    this.hemi = new THREE.HemisphereLight("#cfe6ff", "#6c5c8c", 1.1);
+    this.sun = new THREE.DirectionalLight("#fff0d6", 2.6);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.fill = new THREE.DirectionalLight("#9fb8ff", 0.35);
+    R.add(this.hemi, this.sun, this.sun.target, this.fill, this.fill.target);
+    this.cloudMaps = {
+      day: [0, 1, 2, 3].map((k) => cloudHD(k, LOOK.day.cloud)),
+      golden: [0, 1, 2, 3].map((k) => cloudHD(k, LOOK.golden.cloud)),
+      morning: [0, 1, 2, 3].map((k) => cloudHD(k, LOOK.morning.cloud)),
+    };
+    const nCloud = pas ? 10 : 17;
+    for (let i = 0; i < nCloud; i++) {
+      const a = (i / nCloud) * Math.PI * 2 + 0.2, d = 900 + (i % 3) * 80;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.cloudMaps.golden[i % 4], color: new THREE.Color(1.05, 1.0, 1.0), transparent: true, depthWrite: false, fog: false }));
+      const w = 240 + (i % 4) * 60;
+      m.position.set(Math.cos(a) * d, 150 + (i % 4) * 55, Math.sin(a) * d); m.scale.set(w, w / 2.4, 1);
+      m.layers.set(NOINK); this.clouds.push(m); R.add(m);
+    }
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.cloudMaps.golden[(i + 1) % 4], color: new THREE.Color(1.0, 0.94, 0.9), transparent: true, depthWrite: false, fog: false }));
+      const w = 300 + (i % 3) * 110;
+      m.position.set(-620 + i * 250 + (i % 2) * 80, 205 + (i % 3) * 40, -950 - (i % 3) * 120);
+      m.scale.set(w, w / 2.8, 1);
+      m.layers.set(NOINK); this.clouds.push(m); R.add(m);
+    }
+    if (pas) this.buildPasar(kit, M);
+    else this.buildSawah(kit, M);
+  }
+
+  // ---------------- sets ----------------
+  /** golden-hour valley: the bund the cast stands on, flooded terraces, a village, palms, a smoking volcano */
+  private buildSawah(kit: Kit, M: Mats) {
+    const R = this.root, f = this.loc.props;
+    const b = new Batch();
+    groundQuad(b, -55, 55, -12.2, 20, 0, 32, 10, M.stubble);
+    const TERR: { y: number; z0: number; z1: number; x: number }[] = [
+      { y: -0.85, z0: -12.8, z1: -26, x: 78 },
+      { y: -1.7, z0: -26.6, z1: -42, x: 98 },
+      { y: -2.55, z0: -42.6, z1: -60, x: 120 },
+      { y: -3.4, z0: -60.6, z1: -86, x: 150 },
+      { y: -4.25, z0: -86.6, z1: -126, x: 190 },
+    ];
+    const wet = f.padi ? M.paddy : M.grass;
+    let prevY = 0, prevZ = -12.2;
+    for (const T of TERR) {
+      groundQuad(b, -T.x, T.x, T.z1, T.z0, T.y, T.x / 4.5, (T.z0 - T.z1) / 4.5, wet);
+      bund(b, -T.x, T.x, prevZ, prevY, T.y, M);
+      prevY = T.y; prevZ = T.z1;
+    }
+    groundQuad(b, -2400, 2400, -2200, -126, -4.35, 900, 380, wet);
+    path(b, [[1.2, 19], [0.6, 12], [-0.4, 6], [-1.4, 0], [-2.2, -6], [-2.0, -12]], 1.5, 0.022, M.pathDirt);
+    b.build(R);
+    this.stubble(R);
+
+    const vb = new Batch();
+    if (f.warung) warung(vb, -2.35, 0, -8.0, 2.8, 2.4, M, "ES TEH  ·  GORENGAN");
+    for (const [hx, hz, hr, hh] of [[-2.2, -5.0, 0.55, 0.95], [6.2, -2.6, 0.5, 0.9], [-9.0, -1.2, 0.55, 0.95]] as const)
+      stook(vb, hx, 0, hz, hr, hh, M);
+    const HOUSES: [number, number, number, number, number, number, number, "thatch" | "tile"][] = [
+      [-19.5, -1.7, -33.5, 5.4, 4.4, 2.2, 0.10, "thatch"],
+      [-2.6, -1.7, -39.0, 4.6, 4.0, 2.1, -0.08, "thatch"],
+      [-33.0, -2.55, -51.0, 5.0, 4.2, 2.2, 0.16, "thatch"],
+      [9.5, -2.55, -55.0, 4.4, 3.8, 2.0, -0.12, "tile"],
+      [22.0, -3.4, -66.0, 5.2, 4.2, 2.1, -0.2, "thatch"],
+    ];
+    for (let i = 0; i < Math.min(f.rumah, HOUSES.length); i++) {
+      const [x, y, z, w, d, h, yw, roof] = HOUSES[i];
+      rumah(vb, x, y, z, w, d, h, yw, M, roof);
+    }
+    lumbung(vb, -13.5, -2.55, -47.0, M);
+    masjid(vb, -25.0, -3.4, -64.0, M);
+    fence(vb, 7.4, -3.0, -0.4, 0, M);
+    laundry(vb, -17.5, -1.7, -31.0, M);
+    const PALMS: [number, number, number, number, number][] = [
+      [-22.5, -0.85, -17.5, 11.0, 0.14], [23.5, -0.85, -17.0, 10.5, -0.12],
+      [-27.0, -1.7, -30.0, 12.0, 0.10], [-5.5, -1.7, -33.0, 9.5, -0.08],
+      [-38.0, -2.55, -46.0, 13.5, 0.12], [2.0, -2.55, -50.0, 12.0, -0.06],
+      [-17.0, -3.4, -66.0, 14.5, 0.08], [-45.0, -3.4, -74.0, 15.5, 0.10],
+      [14.0, -3.4, -72.0, 12.5, -0.10], [-54.0, -4.25, -92.0, 16.5, 0.06],
+      [30.0, -4.25, -98.0, 15.0, -0.08], [-9.0, -0.85, -22.0, 9.0, 0.09],
+    ];
+    for (let i = 0; i < Math.min(f.palem, PALMS.length); i++) {
+      const [x, y, z, h, lean] = PALMS[i];
+      palm(vb, x, y, z, h, lean, 3 + i * 2, M);
+    }
+    banana(vb, -7.6, 0, -9.6, 2.4, 3, M);
+    banana(vb, -6.2, -1.7, -35.5, 2.6, 5, M);
+    banana(vb, -22.5, -2.55, -45.0, 2.5, 7, M);
+    bamboo(vb, -30.5, -2.55, -45.5, 6, M);
+    bamboo(vb, -1.5, -2.55, -49.0, 5, M);
+    bamboo(vb, 11.5, -3.4, -64.0, 6, M);
+    farmer(vb, -18.0, -0.85, -18.5, 0.6, M);
+    farmer(vb, 13.5, -1.7, -31.0, -0.9, M);
+    farmer(vb, -30.5, -2.55, -48.0, 2.2, M);
+    papaya(vb, -16.0, -1.7, -30.0, 3.2, M);
+    papaya(vb, 6.5, -2.55, -52.0, 3.0, M);
+    const picks = ["plant_bushLarge", "plant_bushDetailed", "plant_bush"];
+    const rr = (() => { let s = this.loc.seed * 977 + 13; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; })();
+    for (let i = 0; i < 26; i++) prop(vb, kit, picks[i % 3], -30 + rr() * 60, -0.9, -13.4 - rr() * 3.0, 0.7 + rr() * 0.5, rr() * 6);
+    for (let i = 0; i < 18; i++) prop(vb, kit, picks[(i + 1) % 3], -26 + rr() * 52, -1.75, -27.2 - rr() * 2.5, 0.6 + rr() * 0.5, rr() * 6);
+    for (const [x, z, fl] of [[-5.6, 5.2, "flower_redA"], [-6.4, 6.3, "flower_yellowA"], [-4.6, 7.0, "flower_purpleA"], [-7.2, 4.4, "flower_redA"]] as const)
+      prop(vb, kit, fl, x, 0, z, 0.45);
+    const trees = ["tree_oak", "tree_default", "tree_detailed", "tree_fat", "tree-high-round", "tree"];
+    for (let i = 0; i < 34; i++) prop(vb, kit, trees[i % 6], -90 + rr() * 180, -3.4 + rr() * 0.5, -78 - rr() * 90, 7 + rr() * 5, rr() * 6);
+    if (f.bendera) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 6.2, 8), M.wood);
+      pole.position.set(3.2, 3.1, -12.5); pole.castShadow = true; R.add(pole);
+      this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.95, 12, 1), flagMat());
+      this.flag.position.set(3.2, 5.55, -12.45); this.flag.castShadow = true; this.flag.frustumCulled = false;
+      R.add(this.flag);
+    }
+    vb.build(R);
+    this.mountain(R, NEW_VOLCANO, M.volcano);
+    this.mountain(R, [-760, -8, -2050, 260, 210, 1.1], M.ridge);
+    this.mountain(R, [330, -8, -2200, 300, 190, 1.0], M.ridge);
+    const pt = smokeTex();
+    for (let k = 0; k < 7; k++) {
+      const mat = new THREE.MeshBasicMaterial({ map: pt, color: new THREE.Color(1.0, 0.94, 0.92), transparent: true, depthWrite: false, fog: false });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      m.layers.set(NOINK); m.frustumCulled = false;
+      this.plume.push({ m, mat, k: k / 7 }); R.add(m);
+    }
+  }
+
+  /** pasar pagi: packed earth, rows of tarpaulin stalls, sacks and baskets, bulbs overhead, houses and trees behind */
+  private buildPasar(kit: Kit, M: Mats) {
+    const R = this.root, f = this.loc.props;
+    const b = new Batch();
+    groundQuad(b, -80, 80, -110, 40, 0, 26, 34, M.dirt);
+    // the cart track runs through the market, worn pale where feet and wheels cross it
+    path(b, [[7.5, 22], [5.2, 10], [2.4, 0], [0.6, -12], [-1.2, -26]], 2.6, 0.02, M.pathDirt);
+    b.build(R);
+    this.weeds(R);
+
+    const vb = new Batch();
+    const n = Math.max(0, Math.min(12, f.los));
+    const hues = [0, 1, 2, 2, 0, 1, 1, 2, 0, 1, 2, 0];
+    for (let i = 0; i < n; i++) {
+      const col = i % 4, row = Math.floor(i / 4);
+      const sx = -8.1 + col * 5.4, sz = -3.6 - row * 5.6;
+      los(vb, sx, 0, sz, 4.0, 3.0, this.loc.seed + i, M, hues[i]);
+      // a basket and a sack beside each stall, and fruit laid out on a cloth in front
+      keranjang(vb, sx - 0.9, 0, sz + 1.75, 0.26, M, i);
+      karung(vb, sx + 1.2, 0, sz + 1.8, 0.85, M);
+      vb.add(quad(V(sx - 1.0, 0.013, sz + 2.45), V(sx + 1.0, 0.013, sz + 2.45), V(sx + 1.0, 0.013, sz + 1.35), V(sx - 1.0, 0.013, sz + 1.35), 1, 1), i % 2 ? M.clothWhite : M.clothRed);
+      for (let k = 0; k < 3; k++)
+        vb.add(new THREE.SphereGeometry(0.15, 10, 8), [M.produceA, M.produceB, M.produceC][(i + k) % 3],
+          new THREE.Matrix4().makeTranslation(sx - 0.55 + k * 0.55, 0.16, sz + 1.95));
+      // cloth bolts hanging from the front purlin
+      if (row === 0) for (let k = 0; k < 2; k++)
+        vb.add(quad(V(sx - 0.35 + k * 0.7, 2.0, sz + 1.52), V(sx + 0.25 + k * 0.7, 2.0, sz + 1.52), V(sx + 0.25 + k * 0.7, 1.2, sz + 1.52), V(sx - 0.35 + k * 0.7, 1.2, sz + 1.52), 1, 1), (i + k) % 2 ? M.clothRed : M.clothWhite);
+    }
+    // produce laid out on the ground by the near stalls
+    for (let i = 0; i < 4; i++) {
+      const x = -7.0 + i * 4.5, z = -1.2;
+      keranjang(vb, x, 0, z, 0.22, M, 20 + i);
+    }
+    // vendor mats spread out on the dirt between the stalls and the lane, so no stretch of ground is bare
+    const MATS: [number, number, number, number][] = [
+      [-5.2, 7.6, 0, 1.05], [5.6, 7.2, 1, 0.95], [-7.4, 10.6, 1, 0.85],
+      [7.6, 10.2, 0, 0.9], [-3.9, 12.6, 0, 0.8], [4.1, 13.0, 1, 0.85],
+    ];
+    for (const [mx, mz, hue, s] of MATS) {
+      vb.add(quad(V(mx - s, 0.014, mz + s * 0.72), V(mx + s, 0.014, mz + s * 0.72), V(mx + s, 0.014, mz - s * 0.72), V(mx - s, 0.014, mz - s * 0.72), 1, 1), hue ? M.clothWhite : M.clothRed);
+      for (let k = 0; k < 6; k++)
+        vb.add(new THREE.SphereGeometry(0.13 + (k % 2) * 0.03, 9, 7), [M.produceA, M.produceB, M.produceC][(k + hue) % 3],
+          new THREE.Matrix4().compose(V(mx - s * 0.72 + k * (s * 0.29), 0.14, mz + (k % 3) * 0.18 - 0.18), new THREE.Quaternion(), V(1, 0.85, 1)));
+      keranjang(vb, mx + s * 0.9, 0, mz - s * 0.7, 0.2, M, 40 + mx);
+    }
+    // sacks and baskets waiting to be carried in, scattered over the near ground
+    for (const [x, z, s] of [[-3.1, 8.4, 0.95], [3.4, 8.1, 0.8], [-8.6, 8.8, 1.0], [8.9, 9.6, 0.9], [-1.9, 11.6, 0.85], [2.6, 12.2, 0.9]] as const) {
+      karung(vb, x, 0, z, s, M);
+      keranjang(vb, x + 0.9, 0, z + 0.4, 0.24, M, 60 + Math.round(x));
+    }
+    // a vendor's mat spread right at the near edge of the set: it sits low and out of focus, so the wide shot has a
+    // foreground without anything blocking the cast
+    for (const [mx, mz, hue, s] of [[-0.7, 5.4, 0, 0.95], [0.95, 6.6, 1, 0.85]] as const) {
+      vb.add(quad(V(mx - s, 0.014, mz + s * 0.7), V(mx + s, 0.014, mz + s * 0.7), V(mx + s, 0.014, mz - s * 0.7), V(mx - s, 0.014, mz - s * 0.7), 1, 1), hue ? M.clothWhite : M.clothRed);
+      keranjang(vb, mx + s * 0.8, 0, mz + s * 0.5, 0.16, M, 130 + Math.round(mx * 10));
+      for (let k = 0; k < 6; k++)
+        vb.add(new THREE.SphereGeometry(0.075, 8, 6), [M.produceA, M.produceB, M.produceC][(k + hue) % 3],
+          new THREE.Matrix4().makeTranslation(mx - s * 0.7 + k * (s * 0.25), 0.085, mz + (k % 2) * 0.26 - 0.14));
+    }
+    if (f.warung) warung(vb, -11.5, 0, -3.0, 3.0, 2.6, M, "KOPI  ·  KLEPON");
+    // bulbs strung over the walking lane between two poles, high enough to clear the cast
+    for (const px of [-10.6, 10.6])
+      vb.add(new THREE.CylinderGeometry(0.07, 0.1, 3.1, 6).translate(0, 1.55, 0), M.wood, new THREE.Matrix4().makeTranslation(px, 0, 2.0));
+    lampu(vb, -10.6, 10.6, 2.0, 2.95, 16);
+    // stilt houses and a mosque closing the far side of the market
+    if (f.rumah > 0) rumah(vb, -14.5, 0, -24.0, 5.4, 4.4, 2.2, 0.10, M, "thatch");
+    if (f.rumah > 1) rumah(vb, 12.5, 0, -26.0, 5.0, 4.2, 2.1, -0.12, M, "tile");
+    if (f.rumah > 2) rumah(vb, -1.0, 0, -32.0, 4.6, 4.0, 2.0, 0.04, M, "thatch");
+    rumah(vb, 30.0, 0, -22.0, 4.6, 4.0, 2.0, -0.3, M, "thatch");
+    masjid(vb, 24.0, 0, -34.0, M);
+    fence(vb, -9.5, -2.0, 14.0, 0, M);
+    laundry(vb, 15.5, 0, -19.0, M);
+    const PALMS: [number, number, number, number, number][] = [
+      [-19.0, 0, -12.0, 12.0, 0.10], [18.5, 0, -10.0, 11.0, -0.12], [-24.0, 0, -25.0, 13.5, 0.08],
+      [26.0, 0, -22.0, 12.5, -0.06], [-13.0, 0, -46.0, 14.0, 0.12], [9.0, 0, -42.0, 13.0, -0.10],
+    ];
+    for (let i = 0; i < Math.min(f.palem, PALMS.length); i++) {
+      const [x, y, z, h, lean] = PALMS[i];
+      palm(vb, x, y, z, h, lean, 5 + i * 2, M);
+    }
+    banana(vb, 10.5, 0, -6.5, 2.5, 4, M);
+    papaya(vb, -16.0, 0, -8.0, 3.2, M);
+    bamboo(vb, 22.0, 0, -18.0, 5, M);
+    const picks = ["plant_bushLarge", "plant_bushDetailed", "plant_bush", "hedge"];
+    const rr = (() => { let s = this.loc.seed * 613 + 7; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; })();
+    for (let i = 0; i < 22; i++) prop(vb, kit, picks[i % 4], -26 + rr() * 52, 0, -16 - rr() * 22, 0.7 + rr() * 0.6, rr() * 6);
+    // the treeline closes the horizon: a market at dawn sits inside a village, not on a bare plain
+    const trees = ["tree_oak", "tree_default", "tree_detailed", "tree_fat", "tree-high-round", "tree"];
+    for (let i = 0; i < 26; i++) prop(vb, kit, trees[i % 6], -70 + rr() * 140, 0, -44 - rr() * 14, 7 + rr() * 5, rr() * 6);
+    for (let i = 0; i < 24; i++) prop(vb, kit, trees[(i + 2) % 6], -90 + rr() * 180, 0, -60 - rr() * 30, 9 + rr() * 6, rr() * 6);
+    for (let i = 0; i < 8; i++) prop(vb, kit, "grass_large", -20 + rr() * 40, 0, -1 + rr() * 18, 0.5 + rr() * 0.3, rr() * 6);
+    // a big tree over the near stalls, and the merah putih by the entrance
+    prop(vb, kit, "tree_fat", 20.0, 0, 3.0, 8.5, 0.6);
+    prop(vb, kit, "tree_oak", -20.0, 0, 5.0, 9.0, 2.2);
+    if (f.bendera) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 6.2, 8), M.wood);
+      pole.position.set(-4.5, 3.1, 8.0); pole.castShadow = true; R.add(pole);
+      this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.95, 12, 1), flagMat());
+      this.flag.position.set(-4.5, 5.55, 8.05); this.flag.castShadow = true; this.flag.frustumCulled = false;
+      R.add(this.flag);
+    }
+    vb.build(R);
+    this.mountain(R, [180, -6, -900, 260, 130, 1.15], M.ridge);
+  }
+
+  /** cone-ish mountain with an angular, cratered profile (unlit: it is a silhouette at 1.6 km) */
+  private mountain(R: THREE.Object3D, spec: [number, number, number, number, number, number], mat: THREE.Material) {
+    const [x, y, z, rad, h, xr] = spec;
+    const pts: THREE.Vector2[] = [];
+    const prof: [number, number][] = [[1.0, 0], [0.94, 0.07], [0.82, 0.2], [0.66, 0.38], [0.47, 0.57], [0.30, 0.72], [0.18, 0.83], [0.11, 0.9], [0.075, 0.95], [0.13, 0.975], [0.075, 0.99], [0.0, 1.0]];
+    for (const [r, v] of prof) pts.push(new THREE.Vector2(r * rad, v * h));
+    const g = new THREE.LatheGeometry(pts, 72);
+    const p = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+      const th = Math.atan2(pz, px), f = 1 + 0.07 * Math.sin(3 * th + 1.2) + 0.045 * Math.sin(7 * th + 0.4) + 0.03 * Math.sin(13 * th + 2.1);
+      p.setXYZ(i, px * f * xr, py, pz * f);
+    }
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, z); m.layers.set(NOINK); m.frustumCulled = false;
+    R.add(m);
+  }
+
+  /** rice clumps in the near field (alpha cards, no ink) */
+  private clumps(R: THREE.Object3D, N = 700, y = 0, z0 = -10.8) {
+    const tex = clumpTex();
+    const mat = twoTone(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide }));
+    const planes = [0, Math.PI / 3, (2 * Math.PI) / 3].map((a) => {
+      const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+      g.rotateY(a); return g;
+    });
+    const geo = mergeGeometries(planes, false);
+    const im = new THREE.InstancedMesh(geo, mat, N);
+    im.castShadow = false; im.receiveShadow = true; im.layers.set(NOINK);
+    let s = 2024; const rr = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    let i = 0, guard = 0;
+    while (i < N && guard++ < N * 6) {
+      const x = -30 + rr() * 60, z = z0 + rr() * 22;
+      if (Math.abs(x) < 3.4 && z > -1.5) continue;
+      const sc = 0.16 + rr() * 0.2;
+      pos.set(x, y, z); q.setFromAxisAngle(V(0, 1, 0), rr() * 6.28); scl.set(sc * (1 + rr() * 0.5), sc, sc);
+      im.setMatrixAt(i, m4.compose(pos, q, scl));
+      i++;
+    }
+    im.count = i;
+    im.instanceMatrix.needsUpdate = true;
+    R.add(im);
+  }
+
+  /** short dry straw tufts all over the harvested bund: gives the near field texture in sun and shade */
+  private stubble(R: THREE.Object3D) {
+    const tex = strawClumpTex();
+    const mat = twoTone(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide }));
+    const planes = [0, Math.PI / 3, (2 * Math.PI) / 3].map((a) => {
+      const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+      g.rotateY(a); return g;
+    });
+    const geo = mergeGeometries(planes, false);
+    const N = 1300;
+    const im = new THREE.InstancedMesh(geo, mat, N);
+    im.castShadow = false; im.receiveShadow = true; im.layers.set(NOINK);
+    let s = 4321; const rr = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    const cols = ["#d7bd78", "#c6a75c", "#e2cb8c"].map((c) => new THREE.Color(c));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    let i = 0, guard = 0;
+    while (i < N && guard++ < N * 6) {
+      const x = -26 + rr() * 52, z = -10.8 + rr() * 22.5;
+      const px = 1.2 - 0.103 * (19 - z);
+      if (Math.abs(x - px) < 1.5) continue;
+      if (x > -4.4 && x < -0.3 && z > -9.4 && z < -6.6) continue;
+      const sc = 0.13 + rr() * 0.17;
+      pos.set(x, 0, z); q.setFromAxisAngle(V(0, 1, 0), rr() * 6.28); scl.set(sc * (1 + rr() * 0.5), sc, sc);
+      im.setMatrixAt(i, m4.compose(pos, q, scl));
+      im.setColorAt(i, cols[i % 3]);
+      i++;
+    }
+    im.count = i;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    R.add(im);
+  }
+
+  /** short dry tufts over the packed earth: keeps the market floor from reading as a flat plane */
+  private weeds(R: THREE.Object3D) {
+    const tex = strawClumpTex();
+    const mat = twoTone(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide }));
+    const planes = [0, Math.PI / 3, (2 * Math.PI) / 3].map((a) => {
+      const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+      g.rotateY(a); return g;
+    });
+    const geo = mergeGeometries(planes, false);
+    const N = 1500;
+    const im = new THREE.InstancedMesh(geo, mat, N);
+    im.castShadow = false; im.receiveShadow = true; im.layers.set(NOINK);
+    let s = 8123; const rr = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+    const cols = ["#c9ad72", "#b89a5e", "#d8bf85", "#a89468"].map((c) => new THREE.Color(c));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    let i = 0, guard = 0;
+    while (i < N && guard++ < N * 6) {
+      const x = -18 + rr() * 36, z = -3.0 + rr() * 20;
+      // keep the walking lane and the stall fronts clear
+      const lx = 0.4 - 0.05 * z;
+      if (Math.abs(x - lx) < 1.1) continue;
+      const sc = 0.09 + rr() * 0.11;
+      pos.set(x, 0, z); q.setFromAxisAngle(V(0, 1, 0), rr() * 6.28); scl.set(sc * (1 + rr() * 0.6), sc, sc);
+      im.setMatrixAt(i, m4.compose(pos, q, scl));
+      im.setColorAt(i, cols[i % 4]);
+      i++;
+    }
+    im.count = i;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    R.add(im);
+  }
+
+  /** camera-relative sun, frozen per shot */
+  private shotSun(id: number, L: LightPreset) {
+    let v = this.sunCache.get(id);
+    if (v) return v;
+    const s = this.tl.shots[id - 1];
+    let fx = 0, fz = 0;
+    for (let f = s.a; f < s.b; f += 3) {
+      const c = this.tl.camAt(id, f), x = c.look[0] - c.pos[0], z = c.look[2] - c.pos[2], n = Math.hypot(x, z) || 1;
+      fx += x / n; fz += z / n;
+    }
+    const n = Math.hypot(fx, fz) || 1; fx /= n; fz /= n;
+    const az = THREE.MathUtils.degToRad(L.az), el = THREE.MathUtils.degToRad(L.el);
+    const hx = fx * Math.cos(az) - fz * Math.sin(az), hz = fz * Math.cos(az) + fx * Math.sin(az);
+    v = new THREE.Vector3(hx * Math.cos(el), Math.sin(el), hz * Math.cos(el)).normalize();
+    this.sunCache.set(id, v);
+    return v;
+  }
+
+  private actor(i: number) { while (this.actors.length <= i) this.actors.push(new Actor(this.root)); return this.actors[i]; }
+  private fx(i: number) { while (this.fxs.length <= i) this.fxs.push(new Fx(this.root)); return this.fxs[i]; }
+
+  update(f: number, cam: THREE.PerspectiveCamera, scene: THREE.Scene) {
+    const tl = this.tl;
+    const id = Math.min(3, Math.floor(f / tl.shotLen) + 1), t = f / FPS;
+    const s = tl.shots[id - 1], light = s.light, L = LIGHTS[light];
+    // ---- camera ----
+    const c = tl.camAt(id, f);
+    cam.position.set(...c.pos); cam.up.set(0, 1, 0); cam.lookAt(...c.look); cam.rotateZ(c.roll);
+    cam.fov = c.fov; cam.near = 0.2; cam.far = 8000; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const focus = V(...c.look), dist = cam.position.distanceTo(focus);
+    cam.layers.enable(NOINK);
+    // ---- light rig ----
+    const K = LOOK[light], sunDir = this.shotSun(id, L);
+    this.hemi.color.set(L.sky); this.hemi.groundColor.set(L.ground); this.hemi.intensity = L.hemiI;
+    this.sun.color.set(L.sunCol); this.sun.intensity = L.sunI;
+    let Rr = THREE.MathUtils.clamp(dist * 1.15 + 8, 14, 110);
+    if (light !== "day") Rr = Math.max(Rr, 32);
+    this.sun.position.copy(focus).addScaledVector(sunDir, 260); this.sun.target.position.copy(focus);
+    const sc = this.sun.shadow.camera;
+    sc.left = -Rr; sc.right = Rr; sc.top = Rr; sc.bottom = -Rr; sc.near = 20; sc.far = 560; sc.updateProjectionMatrix();
+    this.sun.shadow.bias = L.bias; this.sun.shadow.normalBias = L.normalBias * (Rr / 12);
+    this.fill.intensity = 0;
+    TONE.uLitCol.value.set(...L.lit); TONE.uShadeCol.value.set(...L.shade); TONE.uShadeLift.value.set(...L.lift);
+    TONE.uLambert.value = L.lambert; TONE.uSideK.value = L.sideK; TONE.uTerm.value = L.term; TONE.uBounce.value.set(...K.bounce); TONE.uSat.value = K.sat;
+    CHAR.uCharTint.value.set(...L.charTint); CHAR.uCharShade.value = L.charShade; CHAR.uGrad.value = L.charGrad;
+    CHAR.uBodyGrad.value = L.bodyGrad; CHAR.uSideTint.value.set(...L.sideTint);
+    // ---- sky, fog, sun, clouds ----
+    const su = this.skyMat.uniforms;
+    K.sky.c.forEach((h, i) => untone(h, su["c" + i].value));
+    const e = K.sky.e.map((deg) => THREE.MathUtils.degToRad(deg));
+    su.e.value.set(e[1], e[2], e[3], e[4]);
+    this.sky.position.copy(cam.position);
+    untone(L.fog, this.fog.color); this.fog.near = 46; this.fog.far = this.loc.kind === "pasar" ? 900 : 4200;
+    scene.fog = this.fog; scene.background = null;
+    const showSun = light !== "day";
+    this.sunDisc.visible = this.sunHalo.visible = showSun;
+    if (showSun) {
+      this.sunDisc.material.depthTest = true;
+      this.sunHalo.material.depthTest = true;
+      this.sunDisc.renderOrder = 4; this.sunHalo.renderOrder = 5;
+      this.sunDisc.position.copy(cam.position).addScaledVector(sunDir, 1800);
+      this.sunDisc.scale.setScalar(2 * 1800 * Math.tan(THREE.MathUtils.degToRad(1.7)));
+      this.sunHalo.position.copy(this.sunDisc.position); this.sunHalo.scale.setScalar(2 * 1800 * Math.tan(THREE.MathUtils.degToRad(17)));
+      (this.sunHalo.material as THREE.SpriteMaterial).color.set(L.sunDisc).multiplyScalar(1.05);
+    }
+    for (let i = 0; i < this.clouds.length; i++) {
+      const m = this.clouds[i], mat = m.material as THREE.MeshBasicMaterial;
+      m.lookAt(cam.position.x, m.position.y, cam.position.z);
+      mat.map = this.cloudMaps[light][i % 4];
+    }
+    // ---- flag ----
+    if (this.flag) {
+      const fp = this.flag.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < fp.count; i++) {
+        const u = (i % 13) / 12, y = i < 13 ? 0.5 : -0.5;
+        fp.setXYZ(i, -u * 1.5, y + 0.04 * u * Math.sin(t * 4.2 - u * 3), 0.18 * u * Math.sin(t * 5.6 - u * 5));
+      }
+      fp.needsUpdate = true;
+    }
+    // ---- volcano plume ----
+    const crater = V(-460, 286, -1600);
+    for (const p of this.plume) {
+      const u = (t * 0.06 + p.k) % 1, sz = 34 + u * 96;
+      p.m.position.set(crater.x - u * 60, crater.y + u * 120, crater.z + u * 28);
+      p.m.scale.set(sz, sz * 1.25, 1);
+      p.m.quaternion.copy(cam.quaternion);
+      p.mat.opacity = 0.42 * (1 - u) ** 1.15;
+    }
+    // ---- cast ----
+    const right = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0);
+    const st = stage(tl, t, { pos: cam.position, right });
+    this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const tint = light === "golden" ? "#ffcf9e" : light === "morning" ? "#ffe6c4" : "#ffffff";
+    let ai = 0;
+    const used: Actor[] = [];
+    for (const p of st.places) {
+      const sc2 = p.scale ?? 1;
+      if (!this.frustum.intersectsSphere(this.sph.set(this.v.set(p.x, p.y + 1.1 * sc2, p.z), 4.5))) continue;
+      const a = this.actor(ai++);
+      const [w, h, kk] = p.size ?? [300, 500, 0.5];
+      a.r = this.pool.req(p.key, w, h, kk, p.draw);
+      a.mesh.visible = true;
+      a.mesh.position.set(p.x, p.y, p.z);
+      a.mesh.rotation.set(0, p.yaw ?? Math.atan2(cam.position.x - p.x, cam.position.z - p.z), p.roll ?? 0);
+      a.mesh.scale.set(p.mirror ? -sc2 : sc2, sc2, sc2);
+      if (a.mat.emissiveMap) a.mat.emissive.set(tint);
+      a.mesh.castShadow = L.actorShadow;
+      used.push(a);
+    }
+    for (let i = ai; i < this.actors.length; i++) this.actors[i].mesh.visible = false;
+    let fi = 0;
+    const fused: Fx[] = [];
+    for (const p of st.fx) {
+      if (!this.frustum.intersectsSphere(this.sph.set(this.v.set(p.x, p.y, p.z), Math.max(p.w, p.h)))) continue;
+      const e = this.fx(fi++);
+      e.r = this.pool.req(p.key, p.cw, p.ch, 1, p.draw);
+      e.use(!!p.soft);
+      e.mesh.visible = true;
+      e.mesh.position.set(p.x, p.y, p.z);
+      if (p.flat) e.mesh.rotation.set(-Math.PI / 2, 0, p.rot ?? 0);
+      else { e.mesh.quaternion.copy(cam.quaternion); e.mesh.rotateZ(p.rot ?? 0); }
+      e.mesh.scale.set(p.w, p.h, 1);
+      fused.push(e);
+    }
+    for (let i = fi; i < this.fxs.length; i++) this.fxs[i].mesh.visible = false;
+    this.pool.flush();
+    for (const a of used) a.bind();
+    for (const e of fused) e.bind();
+    return focus;
+  }
+}

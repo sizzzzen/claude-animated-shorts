@@ -1,0 +1,303 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Player } from "@remotion/player";
+import { StudioFilm, studioFrames } from "../../templates/studio/StudioFilm";
+import { ACTIONS, now } from "../../templates/studio/spec";
+import type { Action, CastEntry, FilmProps, ScriptSpec } from "../../templates/studio/spec";
+import { Field } from "./ui";
+import { idFor, parseScript } from "./parse";
+import type { FilmJob, Library } from "./api";
+import { deleteDoc, prepareFilm, saveDoc } from "./api";
+import { keep } from "./keep";
+
+const filmFor = (script: ScriptSpec, lib: Library): FilmProps | null => {
+  const location = lib.locations.find((l) => l.id === script.locationId) ?? lib.locations[0];
+  if (!location) return null;
+  const characters = lib.characters.filter((c) => script.cast.some((e) => e.characterId === c.id));
+  return { location, characters, script };
+};
+
+export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = ({ lib, reload }) => {
+  const [draftState, setDraftState] = useState<ScriptSpec | null>(keep.naskah);
+  const setDraft: React.Dispatch<React.SetStateAction<ScriptSpec | null>> = (v) => setDraftState((prev) => {
+    const next = typeof v === "function" ? (v as (p: ScriptSpec | null) => ScriptSpec | null)(prev) : v;
+    keep.naskah = next;
+    return next;
+  });
+  const draft = draftState;
+  const [prompt, setPrompt] = useState("Pak Budi melambai, Joko berlari ke arahnya di sawah saat senja");
+  const [shown, setShown] = useState<FilmProps | null>(() => (keep.naskah ? filmFor(keep.naskah, lib) : null));
+  const [jobState, setJobState] = useState<FilmJob | null>(keep.job);
+  const setJob: React.Dispatch<React.SetStateAction<FilmJob | null>> = (v) => setJobState((prev) => {
+    const next = typeof v === "function" ? (v as (p: FilmJob | null) => FilmJob | null)(prev) : v;
+    keep.job = next;
+    return next;
+  });
+  const job = jobState;
+  const [missing, setMissing] = useState<string[]>([]);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (draft) return;
+    if (lib.scripts.length) {
+      const s = { ...lib.scripts[0], cast: lib.scripts[0].cast.map((c) => ({ ...c, at: [...c.at] as [number, number] })) };
+      setDraft(s);
+      setShown(filmFor(s, lib));
+    } else if (lib.locations.length) {
+      setDraft({
+        id: "", title: "Naskah baru", prompt: "", locationId: lib.locations[0].id,
+        cast: [], seconds: 12, createdAt: "",
+      });
+    }
+  }, [draft, lib]);
+
+  const film = useMemo(() => (shown ? shown : draft ? filmFor(draft, lib) : null), [shown, draft, lib]);
+
+  const set = (patch: Partial<ScriptSpec>) => { setMsg(""); setErr(""); setDraft((d) => (d ? { ...d, ...patch } : d)); };
+  const setCast = (i: number, patch: Partial<CastEntry>) => {
+    setMsg(""); setErr("");
+    setDraft((d) => (d ? { ...d, cast: d.cast.map((c, j) => (j === i ? { ...c, ...patch } : c)) } : d));
+  };
+  const addCast = () => {
+    const used = new Set(draft?.cast.map((c) => c.characterId));
+    const next = lib.characters.find((c) => !used.has(c.id)) ?? lib.characters[0];
+    if (!next) { setErr("Belum ada karakter di perpustakaan."); return; }
+    set({ cast: [...(draft?.cast ?? []), { characterId: next.id, action: "berdiri", at: [draft?.cast.length ? 1.4 : -1.0, 1.2], facing: 1 }] });
+  };
+  const dropCast = (i: number) => set({ cast: (draft?.cast ?? []).filter((_, j) => j !== i) });
+
+  const parse = () => {
+    if (!prompt.trim()) return;
+    const { script, missing: miss } = parseScript(prompt, lib.characters, lib.locations);
+    setDraft({ ...script, id: "", createdAt: "" });
+    setShown(filmFor(script, lib));
+    setMissing(miss);
+    setMsg("Draf dari prompt — periksa pemain, lokasi, dan durasi.");
+    setErr("");
+    setJob(null);
+  };
+
+  const refresh = () => {
+    if (!draft) return;
+    const f = filmFor(draft, lib);
+    if (!f) { setErr("Nama lokasi tidak ditemukan di perpustakaan."); return; }
+    setShown(f);
+    setMsg("");
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    if (!lib.locations.some((l) => l.id === draft.locationId)) { setErr("Pilih lokasi yang ada di perpustakaan."); return; }
+    setBusy(true); setErr("");
+    try {
+      const doc: ScriptSpec = {
+        ...draft,
+        title: draft.title.trim() || "Naskah tanpa judul",
+        id: draft.id || idFor(draft.title, lib.scripts.map((s) => s.id)),
+        createdAt: draft.createdAt || now(),
+      };
+      await saveDoc("scripts", doc);
+      await reload();
+      setDraft(doc);
+      setShown(filmFor(doc, lib));
+      const j = await prepareFilm(doc.id);
+      setJob(j);
+      setMsg(`Tersimpan: public/library/scripts/${doc.id}.json`);
+      setMissing([]);
+    } catch (e) { setErr(String(e instanceof Error ? e.message : e)); }
+    setBusy(false);
+  };
+
+  const remove = async () => {
+    if (!draft?.id) return;
+    if (!confirm(`Hapus naskah "${draft.title}"?`)) return;
+    setBusy(true);
+    try {
+      await deleteDoc("scripts", draft.id);
+      await reload();
+      setDraft(null); setShown(null); setJob(null);
+      setMsg("Naskah dihapus.");
+    } catch (e) { setErr(String(e instanceof Error ? e.message : e)); }
+    setBusy(false);
+  };
+
+  const copy = async () => {
+    if (!job) return;
+    try { await navigator.clipboard.writeText(job.command); setMsg("Perintah render disalin."); }
+    catch { setErr("Tidak bisa menyalin otomatis — pilih teks perintahnya manual."); }
+  };
+
+  const locName = (id: string) => lib.locations.find((l) => l.id === id)?.name ?? "—";
+  const castName = (id: string) => lib.characters.find((c) => c.id === id)?.name ?? id;
+
+  return (
+    <div className="cols" style={{ gridTemplateColumns: "minmax(0, 1fr) 340px" }}>
+      <div>
+        <div className="panel">
+          <h2><span className="dot" /> Dari kalimat</h2>
+          <div className="pad">
+            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Contoh: Bu Susi menunjuk dagangan, Joko tertawa di pasar pagi, 12 detik" />
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn primary" onClick={parse} disabled={!prompt.trim()}>Baca prompt</button>
+              <button className="btn ghost" onClick={refresh} disabled={!draft}>Pratinjau</button>
+            </div>
+            <p className="note" style={{ margin: "8px 0 0" }}>
+              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri), lokasi, dan durasi.
+            </p>
+            {!!missing.length && <div className="warn" style={{ marginTop: 10 }}><b>Perlu dilengkapi:</b> {missing.join(" · ")}</div>}
+          </div>
+        </div>
+
+        <div className="panel work">
+          {!draft ? (
+            <div className="note">Baca prompt atau pilih naskah dari daftar.</div>
+          ) : (
+            <>
+              <div className="workhead">
+                <div>
+                  <h1>{draft.title || "Naskah baru"}</h1>
+                  <div className="sub">
+                    {draft.id ? `public/library/scripts/${draft.id}.json` : "draf belum disimpan"} · {locName(draft.locationId)}
+                  </div>
+                </div>
+                <div className="row">
+                  {draft.id ? <span className="badge saved">tersimpan</span> : <span className="badge draft">draf</span>}
+                </div>
+              </div>
+
+              <div className="grid2">
+                <Field label="Judul" span><input type="text" value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                <Field label="Lokasi">
+                  <select value={draft.locationId} onChange={(e) => { set({ locationId: e.target.value }); setShown(null); }}>
+                    {lib.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Durasi">
+                  <select value={draft.seconds} onChange={(e) => { set({ seconds: Number(e.target.value) as 12 | 15 | 18 }); setShown(null); }}>
+                    <option value={12}>12 detik · 360 frame</option>
+                    <option value={15}>15 detik · 450 frame</option>
+                    <option value={18}>18 detik · 540 frame</option>
+                  </select>
+                </Field>
+              </div>
+              <p className="note" style={{ margin: "8px 0 0" }}>Tiga shot berbagi durasi: wide → medium → close yang berubah jadi crane.</p>
+
+              <div className="hr" />
+              <div className="row" style={{ marginBottom: 8 }}>
+                <div className="lbl">Pemain · {draft.cast.length}</div>
+                <span className="grow" />
+                <button className="btn sm" onClick={addCast} disabled={!lib.characters.length}>Tambah pemain</button>
+              </div>
+
+              <div className="cast">
+                {draft.cast.map((c, i) => (
+                  <div className="castrow" key={`${c.characterId}-${i}`}>
+                    <select value={c.characterId} onChange={(e) => setCast(i, { characterId: e.target.value })}>
+                      {lib.characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+                    </select>
+                    <select value={c.action} onChange={(e) => setCast(i, { action: e.target.value as Action })}>
+                      {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select>
+                    <input className="x" type="number" step={0.1} value={c.at[0]} title="posisi x (meter)" placeholder="x"
+                      onChange={(e) => setCast(i, { at: [Number(e.target.value), c.at[1]] })} />
+                    <input className="x" type="number" step={0.1} value={c.at[1]} title="posisi z (meter)" placeholder="z"
+                      onChange={(e) => setCast(i, { at: [c.at[0], Number(e.target.value)] })} />
+                    <select value={c.facing} title="arah hadap" onChange={(e) => setCast(i, { facing: Number(e.target.value) as 1 | -1 })}>
+                      <option value={1}>kanan</option>
+                      <option value={-1}>kiri</option>
+                    </select>
+                    <button className="btn rm danger" onClick={() => dropCast(i)} title="hapus pemain">×</button>
+                  </div>
+                ))}
+                {!draft.cast.length && <div className="note">Belum ada pemain — set kosong tanpa orang.</div>}
+              </div>
+              <div className="note" style={{ marginTop: 8 }}>
+                x, z adalah titik pijak di set (meter). Kamera mengikuti sebaran pemain, jadi jarak antar pemain menentukan framing.
+              </div>
+
+              <div className="hr" />
+              <div className="row wrap">
+                <button className="btn primary" onClick={save} disabled={busy}>Simpan & siapkan render</button>
+                {draft.id && <button className="btn danger" onClick={remove} disabled={busy}>Hapus</button>}
+                <span className="grow" />
+                {msg && <span className="ok">{msg}</span>}
+                {err && <span className="err">{err}</span>}
+              </div>
+            </>
+          )}
+        </div>
+
+        {job && (
+          <div className="panel">
+            <h2><span className="dot" /> Perintah render</h2>
+            <div className="pad">
+              <code className="cmd">{job.command}</code>
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="btn" onClick={copy}>Salin perintah</button>
+                <span className="note">props: {job.propsFile} · {job.frames} frame · output {job.outFile}</span>
+              </div>
+              <p className="note" style={{ marginBottom: 0 }}>
+                Film studio belum punya trek audio: render ini senyap. Musik/skor menyusul.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="panel">
+          <h2><span className="dot" /> Naskah · {lib.scripts.length}</h2>
+          <div className="list">
+            {lib.scripts.map((s) => (
+              <button key={s.id} className={`item${draft?.id === s.id ? " on" : ""}`}
+                onClick={() => {
+                  const c = { ...s, cast: s.cast.map((e) => ({ ...e, at: [...e.at] as [number, number] })) };
+                  setDraft(c); setShown(filmFor(c, lib)); setJob(null); setMsg(""); setErr("");
+                }}>
+                <span className="thumb" style={{ alignItems: "center", fontSize: 14, fontWeight: 700, color: "#4a2f18" }}>N</span>
+                <span>
+                  <span className="nm">{s.title}</span>
+                  <span className="mt">{s.seconds}s · {s.cast.length} pemain · {locName(s.locationId)}</span>
+                </span>
+              </button>
+            ))}
+            {!lib.scripts.length && <div className="pad note">Belum ada naskah.</div>}
+          </div>
+        </div>
+      </div>
+
+      <div className="stagecol">
+        <div className="panel">
+          <h2><span className="dot" /> Pratinjau</h2>
+          <div className="pad">
+            <div className="playerbox" style={{ borderColor: film?.location.waktu === "pagi" ? "#7a5a33" : "#4a3520" }}>
+              {film ? (
+                <Player
+                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title })}
+                  component={StudioFilm}
+                  durationInFrames={studioFrames(film)}
+                  compositionWidth={1080}
+                  compositionHeight={1920}
+                  fps={30}
+                  inputProps={film}
+                  controls
+                  loop={false}
+                  clickToPlay
+                  style={{ width: "100%", aspectRatio: "9 / 16" }}
+                />
+              ) : <div className="pad note">Belum ada lokasi.</div>}
+            </div>
+            <div className="statline" style={{ marginTop: 10 }}>
+              <span><b>{Math.round(film?.script.seconds ?? 0)}s</b> durasi</span>
+              <span><b>{film?.script.cast.length ?? 0}</b> pemain</span>
+              <span>{film?.location.name}</span>
+            </div>
+            <p className="note" style={{ marginBottom: 0 }}>
+              {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${c.action}`).join("  /  ") : "tanpa pemain"}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

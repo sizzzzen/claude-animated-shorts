@@ -11,6 +11,10 @@ set, two characters in frame, hard cuts inside one place, a crane reveal, a prop
 its string drawn as a `THREE.Line` from the boy's spool), and a second score module (`kampung_score.py`) built on
 suling/bonang/kendang/gong voices synthesized in the same suite.
 
+`templates/studio/` is the third example and a different shape: one data-driven composition (`StudioFilm`) that renders
+any **script document** from a shared library of characters and locations. It is also a working tool — `npm run dev`
+opens a dashboard to build those documents from Indonesian prompts and preview the real film. See §9.
+
 **Reused by every pack** (do not copy unless you need to change the look):
 
 | Piece | Files |
@@ -185,3 +189,44 @@ Reference for the example (this machine): `whistle_full.mp4` — 330 frames, 11.
 - **A second score voice set.** `kampung_score.py` synthesizes bonang/kenong/gong (modal bronze), a suling (the suite's
   `I.whistle` with more breath), kendang hand drum, crickets, wind and kite whooshes — all from `dsp.py` /
   `instruments.py`, mastered through the same `mix.limiter` to -15.0 LUFS.
+
+## 9. The studio (`templates/studio/` + `src/studio/`)
+
+A library, not a pack. Everything is a small JSON document in `public/library/`; the renderer reads the same files the
+dashboard writes, so a character keeps its exact face and outfit in every film that casts it.
+
+| Document | Folder | What it pins down |
+|---|---|---|
+| `CharacterSpec` | `public/library/characters/` | `outfit` (the exact `Outfit` toon.ts draws) + `seed` (head shape 1..7) + `scale` |
+| `LocationSpec` | `public/library/locations/` | `kind` (`sawah` / `pasar`), `waktu` (`senja` / `pagi`), `props` flags, `seed` |
+| `ScriptSpec` | `public/library/scripts/` | `locationId`, `cast` (character + action + ground `at` + facing), `seconds` (12/15/18) |
+
+- **One composition.** `StudioFilm` takes `{ location, characters, script }` (a `FilmProps`), builds the world and a
+  `makeTimeline` from it, and renders three equal shots (wide → medium → close that cranes). `calculateMetadata`
+  derives the duration from `script.seconds`; `--props=<file>` renders any saved script.
+- **Everything is deterministic.** A character is just an `Outfit` + seed for `toon.ts`, so the same document is
+  byte-identical at any distance. The cameras are cast-aware: `story.ts` solves each shot's distance from the cast's
+  bounds, so two people 4 m apart and one person alone both stay framed.
+- **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save), *Lokasi* (prompt → flags → live Player
+  preview of the real set), *Naskah* (cast, actions, positions, title/seconds → Player preview → save → a copyable
+  render command). Previews are the real composition, not mockups.
+- **Offline prompt parser** (`src/studio/parse.ts`): Indonesian keywords → canonical spec. It reads roles, garments,
+  colours, headwear, skin, place kind, time of day and set dressing, and returns whatever it did not understand in
+  `unsupported` so the UI can show it instead of dropping it. No network call and no model.
+- **The dev API** (`vite.config.ts`, `studio-library` plugin) lists/saves/deletes documents and writes the film payload
+  (`public/library/films/<id>.json`, git-ignored). It seeds the library on first run from `templates/studio/seed.ts`.
+- **Render:** copy the command from *Naskah*, or
+
+  ```powershell
+  npm run render:studio -- pagi-di-pasar
+  ```
+
+  which resolves the script's location and cast from disk, writes the payload, and calls
+  `remotion render ... StudioFilm ... --props=... --gl=angle --concurrency 3`.
+
+The studio film has **no score yet**: renders are silent on purpose. Add a score module and an `<Audio>` layer to
+`StudioFilm` the same way §4 does before treating a studio film as a finished master.
+
+QA the studio like a pack, with two additions: typecheck the templates with the explicit flags from §6, and render at
+least one still per location/time-of-day (`sawah` senja and `pasar` pagi use different light presets). The dashboard's
+own code is covered by `npx tsc --noEmit` (it imports `templates/studio`, so that also typechecks the engine).

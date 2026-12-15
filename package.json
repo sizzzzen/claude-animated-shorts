@@ -17,6 +17,7 @@
     "render:teaser": "remotion render src/remotion.tsx BridgeTeaser out/bridge/bridge_teaser.mp4 --concurrency 3 --gl=angle",
     "render:whistle": "remotion render src/remotion.tsx FirstWhistle out/bridge/whistle_full.mp4 --concurrency 3 --gl=angle",
     "render:kampung": "remotion render src/remotion.tsx LayangSawah out/bridge/kampung_full.mp4 --concurrency 3 --gl=angle",
+    "render:studio": "node scripts/studio_render.mjs",
     "render:all": "npm run render:recut && npm run render:wide && npm run render:square && npm run render:teaser"
   },
   "dependencies": {

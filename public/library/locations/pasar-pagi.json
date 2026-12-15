@@ -1,0 +1,17 @@
+{
+  "id": "pasar-pagi",
+  "name": "Pasar Pagi",
+  "kind": "pasar",
+  "waktu": "pagi",
+  "seed": 7,
+  "prompt": "Pasar pagi dengan los tenda terpal, keranjang sayur, karung beras, dan lampu sepanjang gang",
+  "props": {
+    "padi": false,
+    "warung": false,
+    "bendera": true,
+    "rumah": 2,
+    "los": 8,
+    "palem": 5
+  },
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

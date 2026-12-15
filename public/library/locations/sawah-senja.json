@@ -1,0 +1,17 @@
+{
+  "id": "sawah-senja",
+  "name": "Sawah Senja",
+  "kind": "sawah",
+  "waktu": "senja",
+  "seed": 4,
+  "prompt": "Sawah terasering saat senja, ada warung kopi, rumah panggung, dan gunung di kejauhan",
+  "props": {
+    "padi": true,
+    "warung": true,
+    "bendera": true,
+    "rumah": 3,
+    "los": 0,
+    "palem": 7
+  },
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

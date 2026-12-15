@@ -1,0 +1,368 @@
+// The studio's prompt reader: a small, offline, deterministic Indonesian parser. A sentence like
+// "Bapak berkemeja hijau army, peci hitam, dan batik emas" becomes a canonical CharacterSpec (the same Outfit + seed
+// toon.ts draws), and the dashboard shows whatever the rules could not understand instead of dropping it silently.
+// No network, no model: the same sentence always produces the same document.
+import {
+  COLORS, ROLE_PRESETS, SKINS, SKIN_LABEL, defaultFlags, defaultWaktu, newId,
+} from "../../templates/studio/spec";
+import type {
+  Action, Build, CastEntry, CharacterSpec, LocKind, LocationFlags, LocationSpec, ScriptSpec, Waktu,
+} from "../../templates/studio/spec";
+import type { Outfit } from "../../templates/studio/toon";
+
+// ---------------- shared ----------------
+const hash = (s: string) => {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+};
+/** stable little integer in [1, n] — a name/prompt pair always picks the same head shape */
+export const seedOf = (s: string, n = 7) => 1 + (hash(s) % n);
+
+/** Indonesian "ber-" verbs carry the garment ("berkemeja", "berkerudung", "berseragam"): drop the prefix on stems we know */
+const BER_STEMS = "kerudung|jilbab|hijab|selendang|topi|peci|kopiah|songkok|blangkon|kemeja|kaos|baju|jaket|kebaya|celana|sepatu|batik|rambut|kulit|kumis|jenggot|janggut|brewok|seragam|sarung|rok|gaun|kacamata";
+const BER_RE = new RegExp(`\\bber(${BER_STEMS})\\b`, "g");
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(BER_RE, " $1 ").replace(/\s+/g, " ").trim()} `;
+const has = (c: string, re: RegExp) => re.test(c);
+
+/** clauses the parser reads one by one; keeps punctuation out of the colour/garment matching */
+export const clauses = (prompt: string) =>
+  prompt
+    .split(/[,.;:!?\n]+|\s+dan\s+|\s+serta\s+|\s+lalu\s+|\s+kemudian\s+|\s+sambil\s+/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** words that carry no drawing decision, so a clause made only of them is not reported as lost */
+const FILLER = new Set([
+  "seorang", "sebuah", "sang", "si", "yang", "dengan", "memakai", "pakai", "berpakaian", "mengenakan", "berbaju",
+  "berkemeja", "bercelana", "bersepatu", "bertopi", "berpeci", "berambut", "berkulit", "berbatik", "dan", "atau",
+  "laki", "perempuan", "lelaki", "wanita", "pria", "paruh", "baya", "muda", "tua", "remaja", "dewasa", "kecil",
+  "berusia", "tinggi", "pendek", "gemuk", "kurus", "tampan", "cantik", "baik", "ramah", "sedang", "juga", "ada",
+  "sebagai", "di", "ke", "dari", "itu", "ini", "sebuah", "orang", "sosok", "wajah", "tubuh", "agak", "sangat",
+  "paruh", "baya", "khas", "sehari", "hari", "gaya", "khas", "berpakaian", "seperti", "mirip", "tampak",
+  "panjang", "tebal", "tipis", "keriting", "ikal", "lurus", "bergelombang", "warna", "berwarna",
+]);
+
+/** words the parser draws with — anything else in a clause is reported back, not silently dropped */
+const KNOWN = new Set<string>([
+  "bapak", "ibu", "anak", "kakek", "nenek", "pedagang", "tentara", "pemuda", "pemudi", "gadis", "remaja", "perjaka",
+  "peci", "kopiah", "songkok", "blangkon", "iket", "topi", "cap", "caping", "jerami", "kerudung", "jilbab", "hijab", "selendang",
+  "kemeja", "kaos", "baju", "jaket", "kebaya", "rompi", "seragam", "blus", "koko", "safari", "celana", "sarung", "jeans",
+  "rok", "gaun", "dress", "sepatu", "sandal", "boot", "selop", "batik", "rambut", "sanggul", "gelung", "kulit",
+  "kumis", "brewok", "jenggot", "janggut", "moustache", "sawo", "matang", "langsat", "gelap",
+]);
+const unknown = (raw: string) => {
+  const rest = norm(raw).split(" ").filter((w) => w && !FILLER.has(w) && !KNOWN.has(w));
+  return rest.length ? rest.join(" ") : null;
+};
+
+// ---------------- colours ----------------
+const EXTRA_COLOURS: [string, string][] = [
+  ["hijau army", "#4e5b3f"], ["army", "#4e5b3f"], ["dongker", "#26324a"], ["abu abu", "#8b8b8b"],
+  ["salem", "#dcaeae"], ["toska", "#2f8f8a"], ["emas", "#d9a441"], ["perak", "#b9bcc4"],
+  ["merah marun", "#7b2d33"], ["biru dongker", "#26324a"], ["hijau army", "#4e5b3f"],
+  ["kuning telur", "#f2c53d"], ["cokelat susu", "#b58a63"],
+];
+const COLOUR_WORDS: [string, string][] = [
+  ...Object.entries(COLORS).map(([k, v]) => [k.replace(/_/g, " "), v] as [string, string]),
+  ...EXTRA_COLOURS,
+].sort((a, b) => b[0].length - a[0].length);
+
+for (const [w] of COLOUR_WORDS) for (const t of w.split(" ")) KNOWN.add(t);
+
+const colourIn = (c: string) => COLOUR_WORDS.find(([w]) => c.includes(` ${w} `) || c.endsWith(` ${w} `))?.[1];
+const skinIn = (c: string): string | undefined => {
+  for (const s of Object.keys(SKIN_LABEL)) if (c.includes(` ${SKIN_LABEL[s]} `)) return s;
+  if (has(c, /\bsawo matang\b/)) return SKINS[0];
+  if (has(c, /\blangsat\b/)) return SKINS[1];
+  if (has(c, /\bputih\b/)) return SKINS[2];
+  if (has(c, /\bgelap\b/)) return SKINS[3];
+  return undefined;
+};
+
+// ---------------- role ----------------
+const ROLE_RULES: [RegExp, string][] = [
+  [/\b(kakek|eyang kakung|aki)\b/, "kakek"],
+  [/\b(nenek|eyang putri|nini)\b/, "nenek"],
+  [/\b(tentara|prajurit|serdadu)\b/, "tentara"],
+  [/\b(pedagang|bakul|penjual|warung)\b/, "pedagang"],
+  [/\b(pemudi|gadis)\b/, "pemudi"],
+  [/\b(pemuda|remaja|perjaka)\b/, "pemuda"],
+  [/\b(anak|bocah|kid|putra|putri)\b/, "anak"],
+  [/\b(bapak|ayah|pak|bapak-bapak)\b/, "bapak"],
+  [/\b(ibu|emak|bu|mamak|mbak)\b/, "ibu"],
+];
+
+export const roleOf = (prompt: string) => {
+  const p = norm(prompt);
+  for (const [re, role] of ROLE_RULES) if (re.test(p)) return role;
+  return "bapak";
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  bapak: "Bapak", ibu: "Ibu", anak: "Anak", kakek: "Kakek", nenek: "Nenek", pedagang: "Pedagang", tentara: "Tentara",
+  pemuda: "Pemuda", pemudi: "Pemudi",
+};
+
+/** "Bapak Budi", "bernama Sari", "namanya Joko" — otherwise the role label */
+const nameOf = (prompt: string, role: string) => {
+  const a = prompt.match(/\b(?:bernama|namanya)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  if (a) return a[1];
+  const b = prompt.match(/\b(?:pak|bapak|bu|ibu|mas|mbak|kak)\s+([A-Z][a-z]+)/);
+  if (b) return b[1];
+  return ROLE_LABEL[role] ?? "Warga";
+};
+
+// ---------------- character ----------------
+export type CharDraft = {
+  name: string; role: string; build: Build; outfit: Outfit; seed: number; scale: number; unsupported: string[];
+};
+
+/** "kemeja hijau army" -> jacket; the garment nearest the colour owns it */
+const GARMENT: [RegExp, "jacket" | "pants" | "boots" | "dress" | "batik" | "hair"][] = [
+  [/\b(rok|gaun|dress)\b/, "dress"],
+  [/\b(kebaya|kemeja|kaos|baju|jaket|rompi|seragam|blus|koko|safari)\b/, "jacket"],
+  [/\b(celana|sarung|jeans)\b/, "pants"],
+  [/\b(sepatu|sandal|sandal jepit|boot|selop)\b/, "boots"],
+  [/\b(batik|cap batik)\b/, "batik"],
+  [/\b(rambut|sanggul|gelung|digelung)\b/, "hair"],
+];
+
+export const parseCharacter = (prompt: string, taken: string[] = []): CharacterSpec => {
+  const role = roleOf(prompt);
+  const base = ROLE_PRESETS[role] ?? ROLE_PRESETS.bapak;
+  const outfit = { skin: "#ebbb92", ...base.outfit } as Outfit;
+  const unsupported: string[] = [];
+  const name = nameOf(prompt, role);
+
+  for (const raw of clauses(prompt)) {
+    const c = norm(raw);
+    if (!c.trim()) continue;
+    const col = colourIn(c);
+    let hit = false;
+
+    // headwear
+    if (has(c, /\b(peci|kopiah|songkok)\b/)) { outfit.hat = "peci"; hit = true; }
+    else if (has(c, /\b(blangkon|iket|ikat kepala)\b/)) { outfit.hat = "peci"; hit = true; }
+    else if (has(c, /\b(caping|topi jerami|jerami)\b/)) { outfit.hat = "cap"; outfit.cap = "#c8a35a"; hit = true; }
+    else if (has(c, /\b(topi|cap|kepala)\b/) && !has(c, /\btopi jerami\b/)) { outfit.hat = "cap"; outfit.cap = col ?? "#c8a35a"; hit = true; }
+    else if (has(c, /\b(kerudung|jilbab|hijab|selendang)\b/)) { outfit.hat = "bonnet"; hit = true; }
+
+    // hair
+    if (has(c, /\b(rambut|sanggul|gelung|digelung)\b/)) {
+      outfit.hat = "hair";
+      outfit.hair = col ?? outfit.hair ?? "#221d20";
+      hit = true;
+    }
+
+    // skin
+    if (has(c, /\bkulit\b/) || has(c, /\b(sawo matang|langsat)\b/)) {
+      const sk = skinIn(c);
+      if (sk) { outfit.skin = sk; hit = true; }
+    }
+
+    // face hair
+    if (has(c, /\b(kumis|brewok|jenggot|janggut|moustache)\b/)) { outfit.moustache = "#3a2a20"; hit = true; }
+
+    // clothing
+    for (const [re, key] of GARMENT) {
+      if (!re.test(c)) continue;
+      const value = col;
+      if (key === "jacket" && value) { outfit.jacket = value; outfit.batik = undefined; hit = true; }
+      else if (key === "pants" && value) { outfit.pants = value; hit = true; }
+      else if (key === "boots" && value) { outfit.boots = value; hit = true; }
+      else if (key === "dress" && value) { outfit.dress = value; hit = true; }
+      else if (key === "batik") { outfit.batik = value ?? "#e6c68e"; hit = true; }
+      else if (key === "hair" && value) { outfit.hair = value; hit = true; }
+      else if (value) { hit = true; }
+      if (has(c, /\bpendek\b/) && key === "pants") { outfit.shorts = true; hit = true; }
+      break;
+    }
+
+    // a bare "berkemeja" with no colour still confirms the preset shirt
+    if (has(c, /\b(berkemeja|berbaju|berpakaian|mengenakan|memakai)\b/) && col) {
+      const key = GARMENT.find(([re]) => re.test(c))?.[1];
+      if (!key || key === "jacket") { outfit.jacket = col; hit = true; }
+    }
+
+    if (!hit) {
+      const u = unknown(raw);
+      if (u) unsupported.push(u);
+    }
+  }
+
+  // a prompt that names no colour keeps the preset; make sure a hat has its colour field
+  if (outfit.hat === "cap" && !outfit.cap) outfit.cap = "#c8a35a";
+
+  return {
+    id: "",
+    name,
+    role,
+    prompt,
+    outfit,
+    seed: seedOf(`${name}|${prompt}`),
+    scale: base.scale,
+    unsupported,
+    createdAt: "",
+  } satisfies CharacterSpec;
+};
+
+/** the id the library will use for a draft, without touching the draft */
+export const idFor = (name: string, taken: string[]) => newId(name, taken);
+
+// ---------------- location ----------------
+const KIND_WORDS: Record<LocKind, RegExp> = {
+  sawah: /\b(sawah|padi|terasering|teras|kampung|desa|gunung|ladang|lumpur|kerbau|layang|langit|petak|bund)\b/g,
+  pasar: /\b(pasar|los|tenda|terpal|dagang|dagangan|sayur|beras|keranjang|karung|pedagang|gang|warung|pagi)\b/g,
+};
+
+const countOf = (c: string): number | undefined => {
+  const m = c.match(/\b(\d{1,2}|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\b/);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (!Number.isNaN(n)) return n;
+  const w = ["satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh"];
+  return w.indexOf(m[1]) + 1;
+};
+
+export type LocDraft = {
+  name: string; kind: LocKind; waktu: Waktu; seed: number; props: LocationFlags; unsupported: string[];
+};
+
+export const parseLocation = (prompt: string): LocationSpec => {
+  const p = norm(prompt);
+  const sawah = (p.match(KIND_WORDS.sawah) ?? []).length;
+  const pasar = (p.match(KIND_WORDS.pasar) ?? []).length;
+  const kind: LocKind = has(p, /\bpasar\b/) && !has(p, /\b(sawah|padi|terasering|ladang)\b/)
+    ? "pasar"
+    : has(p, /\b(sawah|padi|terasering|ladang|gunung|kerbau)\b/) ? "sawah"
+      : pasar > sawah ? "pasar" : "sawah";
+  const waktu: Waktu = /\b(pagi|subuh|fajar|pasar pagi)\b/.test(p)
+    ? "pagi"
+    : /\b(senja|sore|petang|magrib|sunset)\b/.test(p) ? "senja" : defaultWaktu(kind);
+  const props = defaultFlags(kind);
+  const unsupported: string[] = [];
+
+  for (const raw of clauses(prompt)) {
+    const c = norm(raw);
+    let hit = false;
+    if (has(c, /\bpadi\b/)) { props.padi = kind === "sawah"; hit = true; }
+    if (has(c, /\bwarung\b/)) { props.warung = true; hit = true; }
+    if (has(c, /\b(bendera|merah putih|sang saka)\b/)) { props.bendera = true; hit = true; }
+    if (has(c, /\b(tanpa bendera)\b/)) { props.bendera = false; hit = true; }
+    if (has(c, /\b(rumah|gubuk|panggung|bale|joglo)\b/)) {
+      props.rumah = Math.max(1, Math.min(4, countOf(c) ?? props.rumah));
+      hit = true;
+    }
+    if (has(c, /\b(los|tenda|terpal|kios)\b/)) {
+      props.los = Math.max(2, Math.min(12, countOf(c) ?? props.los));
+      hit = true;
+    }
+    if (has(c, /\b(tanpa los|pasar kosong)\b/)) { props.los = 0; hit = true; }
+    if (has(c, /\b(palem|kelapa|nira|pohon)\b/)) {
+      props.palem = Math.max(0, Math.min(12, countOf(c) ?? props.palem));
+      hit = true;
+    }
+    if (has(c, /\b(senja|sore|petang|magrib)\b/) || has(c, /\b(pagi|subuh|fajar)\b/)) hit = true;
+    // dressing the sets already build (volcano, baskets, sacks, bulbs, gang): understood, no flag of its own
+    if (has(c, /\b(gunung|kabut|kerbau|layang|teras|terasering|jerami|keranjang|karung|sayur|buah|beras|lampu|bohlam|gang|tikar|dagangan|ikan|ayam)\b/)) hit = true;
+    if (!hit) {
+      const u = unknown(raw);
+      if (u) unsupported.push(u);
+    }
+  }
+
+  const base = kind === "pasar" ? "Pasar" : "Sawah";
+  const label = waktu === "pagi" ? "Pagi" : "Senja";
+  const named = prompt.match(/\b(?:bernama|namanya)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
+  return {
+    id: "",
+    name: named?.[1] ?? `${base} ${label}`,
+    kind,
+    prompt,
+    waktu,
+    seed: seedOf(`${prompt}|${kind}`, 9),
+    props,
+    unsupported,
+    createdAt: "",
+  } satisfies LocationSpec;
+};
+
+// ---------------- script ----------------
+export const ACT_WORDS: [RegExp, Action][] = [
+  [/\b(melambai|lambai|menyapa)\b/, "melambai"],
+  [/\b(tertawa|ketawa|ngakak|tersenyum)\b/, "tertawa"],
+  [/\b(menunjuk|tunjuk|menunjuk ke)\b/, "menunjuk"],
+  [/\b(berlari|lari|berkejar)\b/, "berlari"],
+  [/\b(berjalan|jalan|melangkah|menghampiri)\b/, "berjalan"],
+  [/\b(berdiri|menunggu|berhenti|diam)\b/, "berdiri"],
+];
+
+const SLOTS: [number, number][] = [[-1.2, 1.4], [1.3, 1.1], [-0.3, 2.0], [2.3, 1.6], [-2.5, 1.7]];
+
+export type ScriptDraft = { script: ScriptSpec; missing: string[] };
+
+export const parseScript = (prompt: string, characters: CharacterSpec[], locations: LocationSpec[]): ScriptDraft => {
+  const p = norm(prompt);
+  const missing: string[] = [];
+
+  // location: longest name match wins, else a kind keyword, else the first place
+  const named = locations
+    .map((l) => ({ l, n: l.name.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && p.includes(` ${w} `)).length }))
+    .sort((a, b) => b.n - a.n)[0];
+  let location = named && named.n > 0 ? named.l : undefined;
+  if (!location) location = locations.find((l) => l.kind === "sawah" && has(p, /\bsawah|padi|kampung\b/))
+    ?? locations.find((l) => l.kind === "pasar" && has(p, /\bpasar|los\b/)) ?? locations[0];
+
+  const found = characters
+    .map((ch) => {
+      const first = ch.name.toLowerCase().split(/\s+/).slice(-1)[0];
+      const n = p.includes(` ${ch.name.toLowerCase()} `) ? 3 : p.includes(` ${first} `) ? 2 : 0;
+      return { ch, n };
+    })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .map((x) => x.ch);
+
+  const cast: CastEntry[] = [];
+  const used = new Set<string>();
+  for (const ch of found) {
+    if (used.has(ch.id)) continue;
+    used.add(ch.id);
+    // the action is the one named in a clause that mentions this character
+    const first = ch.name.toLowerCase().split(/\s+/).slice(-1)[0];
+    const own = clauses(prompt).filter((c) => {
+      const q = norm(c);
+      return q.includes(` ${ch.name.toLowerCase()} `) || q.includes(` ${first} `);
+    }).join(" ");
+    const action = ACT_WORDS.find(([re]) => re.test(norm(own)))?.[1] ?? "berdiri";
+    const i = cast.length;
+    const [x, z] = SLOTS[i % SLOTS.length];
+    cast.push({ characterId: ch.id, action, at: [x, z], facing: x < 0 ? 1 : -1 });
+  }
+  if (!cast.length) missing.push("sebut nama karakter (contoh: \"Pak Budi melambai\")");
+
+  const det = p.match(/\b(1[0-9]|20|9)\s*(?:detik|dtk)\b/);
+  const seconds = ([12, 15, 18] as const).reduce((best, s) =>
+    det && Math.abs(s - Number(det[1])) < Math.abs(best - Number(det[1])) ? s : best, 15 as 12 | 15 | 18);
+
+  const names = cast.length ? cast.map((c) => characters.find((x) => x.id === c.characterId)?.name ?? "") : ["Warga"];
+  const title = prompt.match(/\b(?:berjudul|judulnya)\s+"?([^",.]+)"?/)?.[1]?.trim()
+    ?? `${names.join(" & ")} di ${location?.name ?? "Sawah"}`;
+
+  return {
+    script: {
+      id: "",
+      title: title.slice(0, 60),
+      prompt,
+      locationId: location?.id ?? "",
+      cast,
+      seconds,
+      createdAt: "",
+    },
+    missing,
+  };
+};
+
+// re-export so the UI has one import for labels
+export { ROLE_LABEL };

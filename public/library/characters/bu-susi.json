@@ -1,0 +1,18 @@
+{
+  "id": "bu-susi",
+  "name": "Bu Susi",
+  "role": "ibu",
+  "prompt": "Ibu memakai kebaya merah marun dan rambut digelung",
+  "seed": 5,
+  "outfit": {
+    "skin": "#ebbb92",
+    "jacket": "#c05a6e",
+    "pants": "#4a2f3a",
+    "boots": "#3a2a20",
+    "hat": "hair",
+    "hair": "#2a1d1a",
+    "batik": "#e3b8a0"
+  },
+  "scale": 1,
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

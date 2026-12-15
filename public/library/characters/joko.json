@@ -1,0 +1,18 @@
+{
+  "id": "joko",
+  "name": "Joko",
+  "role": "anak",
+  "prompt": "Anak laki-laki memakai kaos kuning, celana biru, dan rambut hitam",
+  "seed": 2,
+  "outfit": {
+    "skin": "#ebbb92",
+    "jacket": "#efc23f",
+    "pants": "#2f5fa8",
+    "boots": "#8a5a3c",
+    "hat": "hair",
+    "hair": "#221d20",
+    "shorts": true
+  },
+  "scale": 0.8,
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}

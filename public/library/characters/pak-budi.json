@@ -1,0 +1,17 @@
+{
+  "id": "pak-budi",
+  "name": "Pak Budi",
+  "role": "bapak",
+  "prompt": "Bapak paruh baya berkemeja hijau army, peci hitam, dan batik emas",
+  "seed": 3,
+  "outfit": {
+    "skin": "#ebbb92",
+    "jacket": "#77875c",
+    "pants": "#2f3a46",
+    "boots": "#3a2a20",
+    "hat": "peci",
+    "batik": "#e8cf98"
+  },
+  "scale": 1,
+  "createdAt": "2026-01-01T08:00:00.000Z"
+}
