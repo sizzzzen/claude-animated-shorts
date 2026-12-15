@@ -154,7 +154,9 @@ input[type="color"] { width: 38px; height: 34px; padding: 2px; background: #1410
 .castacts .lbl { white-space: nowrap; }
 .castrow .x { width: 100%; }
 .castrow .rm { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 8px; }
-@media (max-width: 900px) { .castline { grid-template-columns: 1fr 1fr; } }
+.dlgrow { display: grid; grid-template-columns: 128px 76px 104px 32px; gap: 8px; align-items: center; }
+.castrow .dlgtext { width: 100%; }
+@media (max-width: 900px) { .castline { grid-template-columns: 1fr 1fr; } .dlgrow { grid-template-columns: 1fr 1fr 1fr 32px; } }
 
 .statline { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .statline b { color: var(--text); font-weight: 600; }

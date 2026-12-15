@@ -8,13 +8,23 @@
 #   - per-shot actions              -> walking footsteps, the knock reactions, the harsh scolding and its whistle-stop
 # Generic scripts (no stall, no twist) get the same bouncy theme with a button at the end.
 #
+# Comedy dialogue: when the script has `dialog` lines, each one is voiced with Microsoft Edge's neural Indonesian voices
+# (edge-tts: id-ID-GadisNeural / id-ID-ArdiNeural — `pip install edge-tts`, cached per line under
+# public/library/audio/voice/ so repeat renders are offline and identical), trimmed, EQ'd and panned by the character.
+# The music ducks under each line, then the whole mix is mastered to the house target.
+#
 # Mastered like the rest of the house: own limiter to -15.0 LUFS integrated / -1.2 dBTP ceiling, exact film length.
 # Writes public/library/audio/<id>.wav (read by StudioFilm through staticFile) and out/naskah/<id>-score.wav.
-# Run:  python templates/audio/studio_score.py <script-id>
+# Run:  python templates/audio/studio_score.py <script-id> [--no-voice]
+import asyncio
+import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import numpy as np
+from scipy.signal import lfilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -25,6 +35,14 @@ from dsp import (SR, TAU, ns, rng, pan, place, fades, integrated, true_peak, wri
 from mix import limiter, TARGET_LUFS  # noqa: E402
 import instruments as I  # noqa: E402
 import sfx_gen as S  # noqa: E402
+
+DLG_LEVEL = -15.5      # active-speech loudness of the dialogue bus (LUFS) before the final master
+DLG_DUCK_DB = -6.0     # how far the music bed dips under a spoken line
+VOICE_DIR = os.environ.get("STUDIO_VOICE_DIR") or os.path.join(ROOT, "public", "library", "audio", "voice")
+CHAR_DIR = os.path.join(ROOT, "public", "library", "characters")
+FEMALE_ROLES = {"ibu", "muslimah", "pemudi", "nenek"}
+TONE_MOD = {"biasa": (0, 0), "jual": (6, 8), "kesal": (8, -8), "usil": (0, 4), "takut": (10, 6), "kaget": (4, 10)}
+PAN_BY_INDEX = [0.0, -0.28, 0.24, -0.4, 0.4, -0.2]
 
 FPS = 30
 F = I.m2f
@@ -94,8 +112,188 @@ def rev_cym(dur, r, bright=1.7):
     return y * np.linspace(0, 1, len(y)) ** 2.2
 
 
+# ---------------------------------------------------------------- dialogue voices (edge-tts, cached)
+def voice_spec(ch, tone="biasa"):
+    """character document + line tone -> (edge voice, rate, pitch). Women use Gadis, men Ardi, children Ardi pitched up."""
+    ch = ch or {}
+    role = ch.get("role", "") or ""
+    name = ch.get("name", "") or ""
+    outfit = ch.get("outfit") or {}
+    build = outfit.get("build", "") or ""
+    try:
+        scale = float(ch.get("scale", 1.0) or 1.0)
+    except (TypeError, ValueError):
+        scale = 1.0
+    female = role in FEMALE_ROLES or name.startswith(("Bu ", "Ibu ", "Mbak ", "Nenek "))
+    if role == "anak" or build == "kid" or scale < 0.9:
+        voice, rate, pitch = "id-ID-ArdiNeural", 64, 55          # boyish, fast and cheeky
+    elif female:
+        voice = "id-ID-GadisNeural"
+        if role == "muslimah":
+            rate, pitch = 52, -6                                 # the vendor: a touch lower and brisker
+        elif role == "ibu":
+            rate, pitch = 54, 8
+        elif role == "pemudi":
+            rate, pitch = 52, 10
+        elif role == "nenek":
+            rate, pitch = 34, -6
+        else:
+            rate, pitch = 52, 6
+    else:
+        voice = "id-ID-ArdiNeural"
+        if role in ("bapak", "pedagang", "tentara"):
+            rate, pitch = 46, -2
+        elif role == "kakek":
+            rate, pitch = 32, -10
+        else:
+            rate, pitch = 48, 4
+    dr, dp = TONE_MOD.get(tone or "biasa", (0, 0))
+    rate = int(max(-20, min(90, rate + dr)))
+    pitch = int(max(-40, min(90, pitch + dp)))
+    return voice, f"{rate:+d}%", f"{pitch:+d}Hz"
+
+
+def ffmpeg_exe():
+    exe = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
+    if exe:
+        return exe
+    base = os.path.join(ROOT, "node_modules", "@remotion")
+    if os.path.isdir(base):
+        for d in sorted(os.listdir(base)):
+            if d.startswith("compositor-"):
+                p = os.path.join(base, d, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+                if os.path.exists(p):
+                    return p
+    return None
+
+
+def voice_cache_path(voice, rate, pitch, text):
+    key = hashlib.sha1(f"{voice}|{rate}|{pitch}|{text}".encode("utf-8")).hexdigest()[:20]
+    return os.path.join(VOICE_DIR, f"{key}.mp3")
+
+
+async def _synth_all(jobs):
+    import edge_tts
+    sem = asyncio.Semaphore(3)
+
+    async def one(job):
+        async with sem:
+            await edge_tts.Communicate(job["text"], job["voice"], rate=job["rate"], pitch=job["pitch"]).save(job["tmp"])
+
+    await asyncio.gather(*(one(j) for j in jobs))
+
+
+def decode_voice(mp3_path, ffmpeg):
+    """mp3 -> mono 48 kHz float, leading/trailing edge-tts silence trimmed"""
+    raw = subprocess.check_output([ffmpeg, "-v", "error", "-i", mp3_path, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"])
+    x = np.frombuffer(raw, "<f4").astype(np.float64)
+    w = 240                                                     # 5 ms energy frames
+    m = len(x) // w
+    if m < 2:
+        return None
+    e = np.sqrt((x[: m * w].reshape(m, w) ** 2).mean(1))
+    pk = float(e.max())
+    if pk <= 0:
+        return None
+    act = np.flatnonzero(e > max(0.002, pk * 0.03))
+    if not len(act):
+        return None
+    i0 = max(0, int(act[0]) * w - ns(0.012))
+    i1 = min(len(x), (int(act[-1]) + 1) * w + ns(0.07))
+    return fades(x[i0:i1], 0.008, 0.05)
+
+
+def load_cast(script):
+    out = {}
+    for c in script.get("cast", []):
+        p = os.path.join(CHAR_DIR, f"{c.get('characterId', '')}.json")
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    out[c["characterId"]] = json.load(f)
+            except Exception:
+                pass
+    return out
+
+
+def prepare_dialog(script, no_voice=False):
+    """Synthesize the script's `dialog` lines (cached mp3 per voice/rate/pitch/text) and return trimmed mono buffers."""
+    lines = [l for l in (script.get("dialog") or []) if str(l.get("text", "")).strip()]
+    res = {"lines": [], "warn": "", "skipped": no_voice or not lines}
+    if res["skipped"]:
+        return res
+    try:
+        import edge_tts  # noqa: F401
+    except Exception as e:
+        res["warn"] = f"edge-tts belum terpasang ({e.__class__.__name__}); dialog dilewati (pip install edge-tts)"
+        return res
+    ffmpeg = ffmpeg_exe()
+    if not ffmpeg:
+        res["warn"] = "ffmpeg tidak ditemukan; dialog dilewati"
+        return res
+    cast = load_cast(script)
+    idx = {c["characterId"]: i for i, c in enumerate(script.get("cast", []))}
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    jobs, metas = [], []
+    for order, l in enumerate(sorted(lines, key=lambda l: float(l.get("at", 0.0)))):
+        cid = str(l.get("characterId", ""))
+        text = str(l["text"]).strip()
+        voice, rate, pitch = voice_spec(cast.get(cid), l.get("tone", "biasa"))
+        path = voice_cache_path(voice, rate, pitch, text)
+        meta = {"order": order, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
+                "tone": l.get("tone", "biasa"), "voice": voice, "rate": rate, "pitch": pitch, "path": path,
+                "pi": idx.get(cid, order) % len(PAN_BY_INDEX)}
+        metas.append(meta)
+        if not os.path.exists(path):
+            jobs.append({**meta, "tmp": path + ".part.mp3"})
+    if jobs:
+        try:
+            asyncio.run(_synth_all(jobs))
+            for j in jobs:
+                if os.path.exists(j["tmp"]):
+                    os.replace(j["tmp"], j["path"])
+        except Exception as e:
+            res["warn"] = f"voice online gagal ({e.__class__.__name__}); baris yang belum ter-cache dilewati"
+            for j in jobs:
+                try:
+                    if os.path.exists(j["tmp"]):
+                        os.remove(j["tmp"])
+                except OSError:
+                    pass
+    for m in metas:
+        if not os.path.exists(m["path"]):
+            continue
+        try:
+            x = decode_voice(m["path"], ffmpeg)
+        except Exception as e:
+            print(f"  voice decode gagal ({m['text'][:24]}...): {e}")
+            continue
+        if x is None or len(x) < ns(0.08):
+            continue
+        m["x"] = x
+        m["dur"] = len(x) / SR
+        res["lines"].append(m)
+    return res
+
+
+def duck_gain(N, spans, depth_db=DLG_DUCK_DB, pre=0.03, post=0.0, att=0.04, rel=0.11):
+    """broadcast-style sidechain duck: music dips under each spoken span, releases gently after it"""
+    if not spans:
+        return np.ones(N)
+    mask = np.zeros(N)
+    for a, b in spans:
+        i0, i1 = max(0, ns(a - pre)), min(N, ns(b + post))
+        if i1 > i0:
+            mask[i0:i1] = 1.0
+    ka = float(np.exp(-1.0 / (att * SR)))
+    kr = float(np.exp(-1.0 / (rel * SR)))
+    e = lfilter([1 - ka], [1, -ka], mask)
+    e = lfilter([1 - kr], [1, -kr], e)
+    return 1.0 - (1.0 - dbg(depth_db)) * np.clip(e, 0.0, 1.0)
+
+
 # ---------------------------------------------------------------- score
-def score(script):
+def score(script, no_voice=False):
     sid = script.get("id", "studio")
     sec = float(script["seconds"])
     if sec not in (12.0, 15.0, 18.0):
@@ -105,6 +303,9 @@ def score(script):
     R = rng(20260 + int(sec))
     cast = script.get("cast", [])
     acts = [[acts_of(c, si) for c in cast] for si in range(3)]
+    dlg = prepare_dialog(script, no_voice=no_voice)
+    if dlg["warn"]:
+        print(f"  ! {dlg['warn']}")
 
     knock = None
     for s in script.get("set") or []:
@@ -325,11 +526,43 @@ def score(script):
         print(f"  {k:6s} active {active[0] / SR:5.2f}-{active[-1] / SR:5.2f} s  {L:6.1f} LUFS -> {LEVEL[k]:6.1f}  gain {20 * np.log10(g):+5.1f} dB")
 
     hall = make_ir(1.25, 23, pre=0.02, hf=1.4)
-    mix = dry + 0.62 * convolve_st(wet.mean(0), hall)
-    mix = hp(mix, 30, 2)
-    mix = shelf(mix, 3500, 1.6, "high")
-    mix = mix / max(1e-9, np.abs(mix).max()) * dbg(-6 / 20)
-    mix = fades(mix, 0.015, 0.42)
+    music = dry + 0.62 * convolve_st(wet.mean(0), hall)
+    music = hp(music, 30, 2)
+    music = shelf(music, 3500, 1.6, "high")
+    music = music / max(1e-9, np.abs(music).max()) * dbg(-6 / 20)
+    music = fades(music, 0.015, 0.42)
+
+    # ================================================== dialogue bus + sidechain duck
+    spans, line_info = [], []
+    V = np.zeros((2, N))
+    if dlg["lines"]:
+        for m in dlg["lines"]:
+            x = hp(m["x"], 90, 2)
+            x = shelf(x, 3200, 2.0, "high")
+            rms = float(np.sqrt((x ** 2).mean()))
+            x = x * (dbg(-18.0) / max(1e-9, rms))                 # even speech level line to line
+            pan_x = PAN_BY_INDEX[m["pi"]]
+            place(V, pan(x, pan_x), m["at"], 1.0)
+            a, b = max(0.0, m["at"]), min(sec, m["at"] + m["dur"])
+            spans.append((a, b))
+            line_info.append({"at": round(a, 2), "dur": round(m["dur"], 2), "characterId": m["characterId"]})
+            print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {m['voice'].split('-')[-1][:6]} {m['rate']:>4s} {m['pitch']:>5s}  {m['text']}")
+        room = make_ir(0.55, 51, pre=0.012, hf=2.2)
+        V = V + 0.09 * convolve_st(V.mean(0), room)
+        active = np.zeros(N, bool)
+        for a, b in spans:
+            active[max(0, ns(a)):min(N, ns(b))] = True
+        Lv = integrated(V[:, active]) if active.any() else integrated(V)
+        gv = dbg(DLG_LEVEL - Lv) if np.isfinite(Lv) else 1.0
+        V = V * gv
+        dk = duck_gain(N, spans)
+        bed = music * dk[None, :]
+        Lbed = integrated(bed[:, active])
+        print(f"  voice bus: {len(dlg['lines'])} lines, active {Lv:.1f} LUFS -> {DLG_LEVEL:.1f} (gain {20 * np.log10(gv):+.1f} dB); "
+              f"music ducks {DLG_DUCK_DB:.1f} dB -> bed under speech {Lbed:.1f} LUFS ({DLG_LEVEL - Lbed:+.1f} dB voice-over-music)")
+        mix = bed + V
+    else:
+        mix = music
 
     G = TARGET_LUFS - integrated(mix)
     y = mix
@@ -346,18 +579,22 @@ def score(script):
         "id": sid, "seconds": sec, "knockAt": knock if has_knock else None, "twistAt": twistAt,
         "buttonAt": buttonAt, "sections": [round(float(v), 2) if v is not None else None for v in (reach0, scold0)],
         "lufs": float(integrated(y)), "tpt": float(true_peak(y)), "samples": int(N),
+        "dialog": len(line_info), "lines": line_info, "voice": bool(dlg["lines"]), "warn": dlg["warn"],
     }
     return y, info
 
 
 def main():
-    if len(sys.argv) < 2:
-        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah>")
-    sid = sys.argv[1]
+    args = sys.argv[1:]
+    flags = {a for a in args if a.startswith("--")}
+    rest = [a for a in args if not a.startswith("--")]
+    if not rest:
+        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah> [--no-voice]")
+    sid = rest[0]
     script = load_script(sid)
-    y, info = score(script)
+    y, info = score(script, no_voice="--no-voice" in flags)
     print(f"studio score '{sid}': {info['seconds']:.0f} s, {info['samples']} samples; knock {info['knockAt']}, twist {info['twistAt']}, "
-          f"button {info['buttonAt']:.2f}; master {info['lufs']:.2f} LUFS, TP {info['tpt']:.2f} dBTP")
+          f"button {info['buttonAt']:.2f}; dialog {info['dialog']} baris; master {info['lufs']:.2f} LUFS, TP {info['tpt']:.2f} dBTP")
     for p in (os.path.join(ROOT, "public", "library", "audio", f"{sid}.wav"),
               os.path.join(ROOT, "out", "naskah", f"{sid}-score.wav")):
         os.makedirs(os.path.dirname(p), exist_ok=True)

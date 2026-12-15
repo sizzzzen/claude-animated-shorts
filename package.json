@@ -11,6 +11,7 @@
     "score": "python templates/audio/recut_score.py",
     "score:whistle": "python templates/audio/whistle_score.py",
     "score:kampung": "python templates/audio/kampung_score.py",
+    "score:studio": "python templates/audio/studio_score.py",
     "render:recut": "remotion render src/remotion.tsx BridgeRecut out/bridge/bridge_recut_full.mp4 --concurrency 3 --gl=angle",
     "render:wide": "remotion render src/remotion.tsx BridgeRecutWide out/bridge/bridge_recut_wide_full.mp4 --concurrency 3 --gl=angle",
     "render:square": "remotion render src/remotion.tsx BridgeRecutSquare out/bridge/bridge_recut_square_full.mp4 --concurrency 3 --gl=angle",

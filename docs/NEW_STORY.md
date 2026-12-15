@@ -234,8 +234,8 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   the third-shot reaction rather than the arrival, so those lines also land in shot 3.
 - **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save), *Lokasi* (prompt → flags → live Player
   preview of the real set), *Naskah* (cast, three action selects per player, positions, stall + knock time,
-  twist toggle + character/action/time, title/seconds → Player preview → save → a copyable render command). Previews
-  are the real composition, not mockups.
+  twist toggle + character/action/time, a *Dialog* list of speaker/time/tone/text rows → Player preview → save → a
+  copyable render command). Previews are the real composition, not mockups.
 - **Offline prompt parser** (`src/studio/parse.ts`): Indonesian keywords → canonical spec. It reads roles, garments,
   colours, headwear, skin, place kind, time of day and set dressing, and returns whatever it did not understand in
   `unsupported` so the UI can show it instead of dropping it. No network call and no model. For scripts it reads the
@@ -245,6 +245,12 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   basin (using the same walk arithmetic the renderer integrates), and the rest of the family waits on the customer side.
   The lapak's `characterId` is also the film's lead, so the close-up belongs to the seller even if they are not first
   in the cast list. A discount phrase also becomes the script's `twist` (see above).
+- **Funny dialogue, automatically.** `parseScript` also writes an editable `dialog: [{ characterId, at, text, tone }]`
+  list. A 15 s chicken-stall script with a twist gets a seven-line comedy exchange anchored to the knock (`knockAt`) and
+  the twist (`twist.at`): the vendor's sales pitch, the mother's order + warning, the child's cheeky reach ("Cuma
+  lihat… wah, gede banget!"), the vendor scolding, the child blaming the basin, the discounted offer, and the mother's
+  stunned "Dua kilo!". Other scripts get one or two light entrance lines. Tones are
+  `biasa | jual | kesal | usil | takut | kaget`.
 - **The score** (`templates/audio/studio_score.py <id>`): a bouncy 120 bpm C-major comedy cue synthesized offline from
   the same DSP/instrument/SFX modules as the packs (nothing sampled, nothing downloaded). It reads the script JSON and
   follows the beats: cheerful oom-pah (tuba, pizzicato "pah" chords, vibes+glock tune, brush/snare, walking footsteps)
@@ -255,6 +261,20 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   final button 0.72 s before the end. Market breeze and birds sit underneath. Scripts without a stall or twist still
   get the theme and the button. Mastered with the house limiter to −15.0 LUFS integrated / −1.2 dBTP, exact length
   `seconds * 48000` samples; writes `public/library/audio/<id>.wav` and `out/naskah/<id>-score.wav`.
+- **Spoken dialogue + captions.** When the script has `dialog` lines, the same script voices them with Microsoft Edge's
+  neural Indonesian voices through `edge-tts` (`pip install edge-tts`; only `id-ID-GadisNeural` and `id-ID-ArdiNeural`
+  exist). Voice casting follows the character document: `anak` / `build: "kid"` / `scale < 0.9` → Ardi pitched up,
+  female roles (`ibu`, `muslimah`, `pemudi`, `nenek`) or honorific names (Bu/Ibu/Mbak/Nenek) → Gadis, others → Ardi;
+  each tone shifts rate/pitch (e.g. `jual` brighter and faster, `kesal` lower, `kaget` high). Each line is cached by
+  hash of voice+rate+pitch+text under `public/library/audio/voice/` (git-ignored), trimmed of TTS silence, high-passed
+  at 90 Hz, presence-shelved, given a short room, levelled, and panned by cast order (index 0 centre, 1 left, 2
+  right). The music bed sidechain-ducks about 6 dB under each line (attack 40 ms, release 110 ms), the voice bus sits
+  about 6 dB over the ducked bed, and the whole mix is remastered to −15.0 LUFS / −1.2 dBTP. If `edge-tts` is missing
+  or offline on a cache miss, the affected lines are skipped with a warning and the score still renders; `--no-voice`
+  (also on `render:studio`) forces that path. In the picture, `StudioFilm` draws the active line as a cream comic
+  bubble with the speaker's name pill, popping in at the bottom of the frame; its duration is estimated from the text
+  (`0.28 + length / 9.5` s, capped by the next line and the film end) so the script JSON never stores timing that the
+  re-render would not update, and the bubble gives way cleanly before the next speaker.
 - **Audio in the picture.** `FilmProps.audio` carries the WAV path under `public/`; `StudioFilm` renders
   `<Audio src={staticFile(props.audio)} />` next to the scene, so Remotion muxes it into the MP4 (h264 + aac) and the
   dashboard Player plays it too. The dev API's `/api/film` runs the score script on save (so the preview has sound) and
@@ -269,8 +289,10 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   ```
 
   which resolves the script's location and cast from disk, runs `templates/audio/studio_score.py <id>` to synthesize
-  the score, writes the payload with `audio: "library/audio/<id>.wav"`, and calls
-  `remotion render ... StudioFilm ... --props=... --gl=angle --concurrency 3`. Add `--no-score` for a silent render.
+  the score + dialogue voices, writes the payload with `audio: "library/audio/<id>.wav"`, and calls
+  `remotion render ... StudioFilm ... --props=... --gl=angle --concurrency 3`. Add `--no-score` for a silent render or
+  `--no-voice` for score + SFX + captions without spoken lines. `npm run score:studio -- <id>` regenerates just the
+  WAV.
 
 QA the studio like a pack, with two additions: typecheck the templates with the explicit flags from §6, and render at
 least one still per location/time-of-day (`sawah` senja and `pasar` pagi use different light presets). The dashboard's

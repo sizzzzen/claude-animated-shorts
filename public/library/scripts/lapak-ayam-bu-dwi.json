@@ -59,6 +59,50 @@
     "action": "menawarkan",
     "at": 11.3
   },
+  "dialog": [
+    {
+      "characterId": "bu-dwi",
+      "at": 0.2,
+      "text": "Ayam segar! Masih bisa berkokok, lho!",
+      "tone": "jual"
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 2.82,
+      "text": "Satu kilo, Bu. Joko, jangan!",
+      "tone": "biasa"
+    },
+    {
+      "characterId": "joko",
+      "at": 5.82,
+      "text": "Cuma lihat... wah, gede banget!",
+      "tone": "usil"
+    },
+    {
+      "characterId": "bu-dwi",
+      "at": 7.24,
+      "text": "Dasar bocah! Ayamku jatuh!",
+      "tone": "kesal"
+    },
+    {
+      "characterId": "joko",
+      "at": 9.26,
+      "text": "Bukan aku, Bu! Baskomnya sendiri!",
+      "tone": "takut"
+    },
+    {
+      "characterId": "bu-dwi",
+      "at": 11.44,
+      "text": "Eits! Setengah harga!",
+      "tone": "jual"
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 13.2,
+      "text": "Lho?! Dua kilo!",
+      "tone": "kaget"
+    }
+  ],
   "seconds": 15,
   "createdAt": "2026-12-15T15:35:36.883Z"
 }

@@ -6,7 +6,7 @@ import {
   COLORS, ROLE_PRESETS, SKINS, SKIN_LABEL, defaultFlags, defaultWaktu, newId,
 } from "../../templates/studio/spec";
 import type {
-  Action, Build, CastEntry, CharacterSpec, LocKind, LocationFlags, LocationSpec, ScriptSpec, SetPiece, Waktu,
+  Action, Build, CastEntry, CharacterSpec, DialogLine, LocKind, LocationFlags, LocationSpec, ScriptSpec, SetPiece, Twist, Waktu,
 } from "../../templates/studio/spec";
 import type { Outfit } from "../../templates/studio/toon";
 import { walkSpan } from "../../templates/studio/story";
@@ -346,6 +346,84 @@ const ownAction = (ch: CharacterSpec, raw: string): Action | null => {
 
 const SLOTS: [number, number][] = [[-1.2, 1.4], [1.3, 1.1], [-0.3, 2.0], [2.3, 1.6], [-2.5, 1.7]];
 
+// ---------------- comedy dialogue ----------------
+/** the three shots a cast entry plays (mirrors Naskah.tsx) */
+const actsOf = (c: CastEntry): [Action, Action, Action] =>
+  c.actions && c.actions.length === 3 ? [c.actions[0], c.actions[1], c.actions[2]] : [c.action, c.action, c.action];
+
+/** a 15 s chicken-stall story gets a tight 7-line comedy exchange timed to the knock and the twist; everything else
+ *  gets one or two light lines prompted by the cast's actions. The lines are ordinary `dialog` entries afterwards,
+ *  so the dashboard can rewrite, retime or delete them before the voice track is synthesized. */
+const autoDialog = (
+  script: { cast: CastEntry[]; set?: SetPiece[]; twist?: Twist; seconds: number },
+  characters: CharacterSpec[],
+): DialogLine[] => {
+  const { cast, seconds: sec } = script;
+  if (!cast.length) return [];
+  const chOf = (id: string) => characters.find((c) => c.id === id);
+  const first = (id: string) => (chOf(id)?.name ?? "").split(/\s+/).slice(-1)[0] || "kamu";
+  const lines: DialogLine[] = [];
+  const push = (characterId: string | undefined, at: number, text: string, tone: DialogLine["tone"]) => {
+    if (!characterId || !Number.isFinite(at)) return;
+    if (at < 0 || at > sec - 0.7) return;
+    lines.push({ characterId, at: Math.round(at * 100) / 100, text, tone });
+  };
+  const done = () => { lines.sort((a, b) => a.at - b.at); return lines; };
+
+  const sp = script.set?.find((s) => s.kind === "lapak-ayam");
+  const vendor = cast.find((c) => c.characterId === (sp?.characterId ?? cast[0].characterId)) ?? cast[0];
+  const vendorName = chOf(vendor.characterId)?.name ?? "";
+  const vendorRole = chOf(vendor.characterId)?.role ?? "";
+  const honor = /^(Bu|Ibu|Mbak|Nenek)\b/.test(vendorName) || ["ibu", "muslimah", "pemudi", "nenek"].includes(vendorRole) ? "Bu" : "Pak";
+
+  if (sp && sec === 15 && script.twist) {
+    // arrival -> tiptoe -> knock -> scolding -> twist -> stunned buyer; timings follow the stall's knockAt and the twist.at
+    const culprit = cast.find((c) => c.characterId !== vendor.characterId && actsOf(c)[1] === "usil");
+    const mother = cast.find((c) => c.characterId !== vendor.characterId && c.characterId !== culprit?.characterId);
+    const K = sp.knockAt ?? 6.9;
+    const T = script.twist.at;
+    push(vendor.characterId, 0.2, "Ayam segar! Masih bisa berkokok, lho!", "jual");
+    if (mother) push(mother.characterId, 2.82, culprit ? `Satu kilo, ${honor}. ${first(culprit.characterId)}, jangan!` : `Satu kilo, ya, ${honor}.`, "biasa");
+    if (culprit) {
+      push(culprit.characterId, K - 1.08, "Cuma lihat... wah, gede banget!", "usil");
+      const call = chOf(culprit.characterId)?.role === "anak" ? "Dasar bocah!" : `Dasar ${first(culprit.characterId)}!`;
+      push(vendor.characterId, K + 0.34, `${call} Ayamku jatuh!`, "kesal");
+      push(culprit.characterId, K + 2.36, `Bukan aku, ${honor}! Baskomnya sendiri!`, "takut");
+    } else {
+      push(vendor.characterId, K + 0.34, "Aduh! Ayamku jatuh!", "kesal");
+    }
+    push(vendor.characterId, T + 0.14, "Eits! Setengah harga!", "jual");
+    if (mother) push(mother.characterId, T + 1.9, "Lho?! Dua kilo!", "kaget");
+    else if (culprit) push(culprit.characterId, T + 1.9, "Lho?! Aku juga!", "kaget");
+    return done();
+  }
+
+  // generic scripts (or non-15 s stall stories): light lines keyed by the actions of the first two players
+  const BANK: Partial<Record<Action, [string, string?]>> = {
+    melambai: ["Halo! Apa kabar?"],
+    berlari: ["Ayo, cepat!", "Wah, lari terus!"],
+    berjalan: ["Ayo jalan-jalan!", "Santai saja, ya."],
+    tertawa: ["Hahaha, lucu sekali!"],
+    menunjuk: ["Lihat itu!", "Nah, kan!"],
+    marah: ["Jangan begitu!"],
+    kaget: ["Lho?! Kok bisa?"],
+    takut: ["Aduh, ngeri!"],
+    usil: ["Hehehe, coba lihat!"],
+    malu: ["Ehm... permisi."],
+    menawarkan: ["Mari mampir, Bu!"],
+    berdiri: ["Halo, semua!"],
+  };
+  const a0 = actsOf(cast[0])[0];
+  const l0 = BANK[a0] ?? BANK.berdiri!;
+  push(cast[0].characterId, sp ? 0.25 : 0.35, sp ? "Ayam segar! Silakan, Bu!" : l0[0], sp ? "jual" : "biasa");
+  if (cast[1]) {
+    const a1 = actsOf(cast[1])[1];
+    const l1 = BANK[a1] ?? BANK.berdiri!;
+    push(cast[1].characterId, Math.round(sec * 0.5 * 10) / 10, l1[1] ?? l1[0], "biasa");
+  }
+  return done();
+};
+
 export type ScriptDraft = { script: ScriptSpec; missing: string[] };
 
 export const parseScript = (prompt: string, characters: CharacterSpec[], locations: LocationSpec[]): ScriptDraft => {
@@ -480,6 +558,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
   const names = cast.length ? cast.map((c) => characters.find((x) => x.id === c.characterId)?.name ?? "") : ["Warga"];
   const title = prompt.match(/\b(?:berjudul|judulnya)\s+"?([^",.]+)"?/)?.[1]?.trim()
     ?? `${names.join(" & ")} di ${location?.name ?? "Sawah"}`;
+  const dialog = autoDialog({ cast, set, twist, seconds }, characters);
 
   return {
     script: {
@@ -490,6 +569,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
       cast,
       ...(set ? { set } : {}),
       ...(twist ? { twist } : {}),
+      ...(dialog.length ? { dialog } : {}),
       seconds,
       createdAt: "",
     },

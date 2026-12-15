@@ -14,10 +14,60 @@ import { LensBlur, GrainEffect } from "./lensblur";
 import { GradeEffect, GRADES, GRADE_STRENGTH, gradeFor } from "./grade";
 import { Kit } from "./build";
 import { makeTimeline } from "./story";
-import type { FilmProps } from "./spec";
+import type { DialogLine, FilmProps } from "./spec";
 
 /** frames the script renders to: three equal shots at 30 fps */
 export const studioFrames = (props: FilmProps) => Math.round(props.script.seconds * 30);
+
+/** how long a caption stays up when the script has no measured duration: about the speech length, capped by the next line */
+export const captionDur = (text: string) => Math.min(4.2, Math.max(1.0, 0.28 + text.length / 9.5));
+
+/** the line on screen at film time t (dialog sorted by start; a line gives way to the next one) */
+export const captionAt = (props: FilmProps, t: number): { line: DialogLine; name: string; end: number } | null => {
+  const lines = [...(props.script.dialog ?? [])].filter((l) => l.text.trim()).sort((a, b) => a.at - b.at);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const next = lines[i + 1];
+    const end = Math.min(l.at + captionDur(l.text), (next ? next.at : props.script.seconds) - 0.01, props.script.seconds);
+    if (t >= l.at && t < end && end > l.at) {
+      const name = props.characters.find((c) => c.id === l.characterId)?.name ?? l.characterId;
+      return { line: l, name, end };
+    }
+  }
+  return null;
+};
+
+const Caption: React.FC<{ cap: { line: DialogLine; name: string; end: number }; t: number }> = ({ cap, t }) => {
+  const lt = t - cap.line.at;
+  const remain = cap.end - t;
+  const pop = Math.min(1, Math.max(0, lt / 0.16));
+  const back = 1 + 2.2 * Math.pow(pop - 1, 3) + 1.2 * Math.pow(pop - 1, 2);   // ease-out with a little overshoot
+  const alpha = Math.min(1, lt / 0.05) * Math.min(1, remain / 0.09);
+  return (
+    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: 250, pointerEvents: "none" }}>
+      <div style={{
+        maxWidth: 930, display: "flex", flexDirection: "column", alignItems: "center",
+        opacity: Math.max(0, Math.min(1, alpha)),
+        transform: `translateY(${(1 - pop) * 20}px) scale(${0.88 + 0.12 * back})`,
+        transformOrigin: "50% 100%",
+      }}>
+        <div style={{
+          background: "#2a1c12", color: "#ffe6a8", borderRadius: 999, padding: "5px 24px 7px",
+          fontSize: 29, fontWeight: 900, letterSpacing: 1.4, textTransform: "uppercase",
+          marginBottom: 10, boxShadow: "0 4px 0 rgba(42,28,18,0.22)",
+          fontFamily: '"Trebuchet MS", "Segoe UI", system-ui, sans-serif',
+        }}>{cap.name}</div>
+        <div style={{
+          background: "#fff7e3", border: "5px solid #2a1c12", borderRadius: 30,
+          padding: "18px 38px 22px", color: "#2a1c12", fontSize: 50, fontWeight: 900, lineHeight: 1.16,
+          textAlign: "center", textWrap: "balance",
+          boxShadow: "0 10px 0 rgba(42,28,18,0.38), 0 20px 36px rgba(0,0,0,0.30)",
+          fontFamily: '"Trebuchet MS", "Segoe UI", system-ui, sans-serif',
+        }}>{cap.line.text}</div>
+      </div>
+    </AbsoluteFill>
+  );
+};
 
 const makeBloom = () => {
   const b = new BloomEffect({ blendFunction: BlendFunction.ADD, intensity: 0.5, luminanceThreshold: 1.0, luminanceSmoothing: 0.2, mipmapBlur: true, levels: 6, radius: 0.6 });
@@ -88,10 +138,13 @@ export const StudioFilm: React.FC<FilmProps> = (props) => {
   const f = useCurrentFrame();
   const kit = useKit();
   if (!kit) return null;
+  const t = f / 30;
+  const cap = captionAt(props, t);
   return (
     <AbsoluteFill style={{ background: props.location.waktu === "pagi" ? "#ffe0b8" : "#ffcf94" }}>
       {props.audio ? <Audio src={staticFile(props.audio)} /> : null}
       <ShotView props={props} f={f} kit={kit} />
+      {cap ? <Caption cap={cap} t={t} /> : null}
     </AbsoluteFill>
   );
 };

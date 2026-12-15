@@ -4,6 +4,7 @@
 //   npm run render:studio -- pagi-di-pasar
 //   npm run render:studio -- contoh-sawah --scale=0.5
 //   npm run render:studio -- contoh-sawah --no-score     (silent render, no audio track)
+//   npm run render:studio -- lapak-ayam-bu-dwi --no-voice (score + SFX, captions, no dialogue voices)
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -11,10 +12,11 @@ import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 const id = args.find((a) => !a.startsWith("-"));
 if (!id) {
-  console.error("pakai: npm run render:studio -- <id-naskah> [--scale=0.5] [--no-score]");
+  console.error("pakai: npm run render:studio -- <id-naskah> [--scale=0.5] [--no-score] [--no-voice]");
   process.exit(1);
 }
 const noScore = args.includes("--no-score");
+const noVoice = args.includes("--no-voice");
 
 const LIB = path.join("public", "library");
 const read = (kind) =>
@@ -31,7 +33,8 @@ const characters = read("characters").filter((c) => script.cast.some((e) => e.ch
 let audio;
 if (!noScore) {
   console.log(`\nmembuat skor komedi untuk ${id} ...`);
-  const score = spawnSync(process.env.PYTHON || "python", [path.join("templates", "audio", "studio_score.py"), id], { stdio: "inherit" });
+  const score = spawnSync(process.env.PYTHON || "python",
+    [path.join("templates", "audio", "studio_score.py"), id, ...(noVoice ? ["--no-voice"] : [])], { stdio: "inherit" });
   if (score.status !== 0) { console.error("gagal membuat skor audio"); process.exit(score.status ?? 1); }
   const wav = path.join(LIB, "audio", `${id}.wav`);
   if (!fs.existsSync(wav)) { console.error(`skor tidak ditemukan: ${wav}`); process.exit(1); }
@@ -45,7 +48,7 @@ fs.writeFileSync(propsFile, `${JSON.stringify({ script, location, characters, ..
 
 const outFile = path.join("out", "naskah", `${id}.mp4`);
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
-const extra = args.filter((a) => a.startsWith("-") && a !== "--no-score");
+const extra = args.filter((a) => a.startsWith("-") && a !== "--no-score" && a !== "--no-voice");
 const cmd = ["remotion", "render", "src/remotion.tsx", "StudioFilm", outFile, `--props=${propsFile}`, "--gl=angle", "--concurrency", "3", ...extra];
 console.log(`\n${propsFile} -> ${outFile}${audio ? ` (audio: ${audio})` : " (senyap)"}\n`);
 const r = spawnSync("npx", cmd, { stdio: "inherit", shell: true });

@@ -26,6 +26,7 @@ Already configured for the Vite + React 19 interactive player:
 | Headless stills (`templates/scripts/bridge-stills.mjs`) | `@remotion/bundler`, `@remotion/renderer`, Chrome/Chromium with WebGL/ANGLE | **No** (no Chromium or `@remotion/renderer` in container) |
 | CLI video render (`npx remotion render ...`) | `@remotion/cli`, `@remotion/bundler`, `@remotion/renderer`, Chrome/Chromium | **No** |
 | Procedural audio synthesis (`templates/audio/*.py`) | Python `3.10+`, `numpy`, `scipy`, `ffmpeg` | Partial (`ffmpeg` & Python 3.11 present; `numpy` & `scipy` **missing**) |
+| Studio dialogue voices (`templates/audio/studio_score.py`) | optional `edge-tts` (network on first synth per line; cached in `public/library/audio/voice/`) | Optional — missing package or offline cache miss skips voices with a warning, score still renders (`--no-voice` forces it) |
 | Side-by-side sheets & frame QA (`sbs_sheet.py`, `short_qa.py`) | Python `3.10+`, `numpy`, `Pillow` (`PIL`), `ffmpeg`, `ffprobe` | Partial (`ffmpeg`/`ffprobe` present; `numpy` & `Pillow` **missing**) |
 | Narration & forced alignment | External TTS / mic recording + WhisperX or forced-alignment tool -> `voice.wav` + `words.json` | **No** (bring your own audio/timings) |
 | Optional 3D town/nature GLB props (`public/bridge/kenney/*.glb`) | Kenney CC0 kits converted/placed in `public/bridge/kenney/` | **No** (optional; procedural `build.ts` renders without them) |

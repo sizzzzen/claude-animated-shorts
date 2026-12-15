@@ -95,6 +95,9 @@ export type ScriptSpec = {
   /** a mid-shot turn for one character: from `at` seconds on they play `action` instead of the shot's action.
    *  The comedy "plot twist" lives here — the angry vendor suddenly starts offering a discount. */
   twist?: Twist;
+  /** spoken lines: synthesized to a voice track by templates/audio/studio_score.py and shown as captions in StudioFilm.
+   *  `tone` nudges the delivery (rate/pitch): jual = salesy, kesal = scolding, usil = cheeky, takut, kaget, biasa. */
+  dialog?: DialogLine[];
   /** film length; three shots share it evenly */
   seconds: 12 | 15 | 18;
   createdAt: string;
@@ -107,11 +110,30 @@ export type Twist = {
   at: number;
 };
 
+export type DialogTone = "biasa" | "jual" | "kesal" | "usil" | "takut" | "kaget";
+
+export type DialogLine = {
+  characterId: string;
+  /** film time in seconds when the line starts */
+  at: number;
+  text: string;
+  tone?: DialogTone;
+};
+
+export const TONES: { id: DialogTone; label: string }[] = [
+  { id: "biasa", label: "Biasa" },
+  { id: "jual", label: "Jualan" },
+  { id: "kesal", label: "Kesal" },
+  { id: "usil", label: "Usil" },
+  { id: "takut", label: "Takut" },
+  { id: "kaget", label: "Kaget" },
+];
+
 export type FilmProps = {
   location: LocationSpec;
   characters: CharacterSpec[];
   script: ScriptSpec;
-  /** optional studio score, a path under public/ (e.g. "library/audio/<id>.wav"); silent when absent */
+  /** optional studio score + dialogue, a path under public/ (e.g. "library/audio/<id>.wav"); silent when absent */
   audio?: string;
 };
 

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Player } from "@remotion/player";
 import { StudioFilm, studioFrames } from "../../templates/studio/StudioFilm";
-import { ACTIONS, now } from "../../templates/studio/spec";
-import type { Action, CastEntry, FilmProps, ScriptSpec, SetPiece } from "../../templates/studio/spec";
+import { ACTIONS, TONES, now } from "../../templates/studio/spec";
+import type { Action, CastEntry, DialogLine, DialogTone, FilmProps, ScriptSpec, SetPiece } from "../../templates/studio/spec";
 import { Field } from "./ui";
 import { idFor, parseScript } from "./parse";
 import type { FilmJob, Library } from "./api";
@@ -95,6 +95,21 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
   };
   const patchTwist = (p: Partial<NonNullable<ScriptSpec["twist"]>>) =>
     setDraft((d) => (d && d.twist ? { ...d, twist: { ...d.twist, ...p } } : d));
+  const dialog = draft?.dialog ?? [];
+  // rows stay in editing order while typing a time; `save` trims, clamps and sorts them for the file
+  const putDialog = (lines: DialogLine[]) => setDraft((d) => (d ? { ...d, dialog: lines } : d));
+  const addLine = () => {
+    if (!draft?.cast.length) return;
+    setMsg(""); setErr("");
+    const last = dialog.length ? Math.max(...dialog.map((l) => l.at)) : 0;
+    const at = Math.min(draft.seconds - 0.8, Math.round((last + (dialog.length ? 2.2 : 0.3)) * 10) / 10);
+    putDialog([...dialog, { characterId: draft.cast[0].characterId, at, text: "", tone: "biasa" }]);
+  };
+  const patchLine = (i: number, p: Partial<DialogLine>) => {
+    setMsg(""); setErr("");
+    putDialog(dialog.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  };
+  const dropLine = (i: number) => { setMsg(""); setErr(""); putDialog(dialog.filter((_, j) => j !== i)); };
   const addCast = () => {
     const used = new Set(draft?.cast.map((c) => c.characterId));
     const next = lib.characters.find((c) => !used.has(c.id)) ?? lib.characters[0];
@@ -127,8 +142,19 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
     if (!lib.locations.some((l) => l.id === draft.locationId)) { setErr("Pilih lokasi yang ada di perpustakaan."); return; }
     setBusy(true); setErr("");
     try {
+      const { dialog: rawDialog, ...rest } = draft;
+      const dialog = (rawDialog ?? [])
+        .filter((l) => l.text.trim())
+        .map((l) => ({
+          characterId: l.characterId,
+          at: Math.round(Math.max(0, Math.min(draft.seconds - 0.1, Number.isFinite(l.at) ? l.at : 0)) * 100) / 100,
+          text: l.text.trim(),
+          tone: l.tone ?? "biasa",
+        }))
+        .sort((a, b) => a.at - b.at);
       const doc: ScriptSpec = {
-        ...draft,
+        ...rest,
+        ...(dialog.length ? { dialog } : {}),
         title: draft.title.trim() || "Naskah tanpa judul",
         id: draft.id || idFor(draft.title, lib.scripts.map((s) => s.id)),
         createdAt: draft.createdAt || now(),
@@ -328,6 +354,44 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               </p>
 
               <div className="hr" />
+              <div className="row" style={{ marginBottom: 8 }}>
+                <div className="lbl">Dialog · {dialog.length} baris</div>
+                <span className="grow" />
+                <button className="btn sm" onClick={addLine} disabled={!draft.cast.length}>Tambah baris</button>
+              </div>
+              {dialog.length ? (
+                <div className="cast">
+                  {dialog.map((l, i) => (
+                    <div className="castrow" key={i}>
+                      <div className="dlgrow">
+                        <select value={l.characterId} title="siapa yang bicara" onChange={(e) => patchLine(i, { characterId: e.target.value })}>
+                          {draft.cast.some((c) => c.characterId === l.characterId)
+                            ? draft.cast.map((c) => <option key={c.characterId} value={c.characterId}>{castName(c.characterId)}</option>)
+                            : <option value={l.characterId}>{castName(l.characterId)}</option>}
+                        </select>
+                        <input type="number" step={0.1} min={0} max={draft.seconds} value={l.at} title="mulai (detik)"
+                          onChange={(e) => patchLine(i, { at: Number(e.target.value) })} />
+                        <select value={l.tone ?? "biasa"} title="gaya bicara" onChange={(e) => patchLine(i, { tone: e.target.value as DialogTone })}>
+                          {TONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                        </select>
+                        <button className="btn rm danger" onClick={() => dropLine(i)} title="hapus baris">×</button>
+                      </div>
+                      <input className="dlgtext" type="text" value={l.text} placeholder="tulis kalimat lucunya..."
+                        onChange={(e) => patchLine(i, { text: e.target.value })} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="note">Belum ada dialog — film hanya berisi skor + SFX.</div>
+              )}
+              <p className="note" style={{ marginBottom: 0 }}>
+                Tiap baris disulihkan jadi suara oleh <code>templates/audio/studio_score.py</code> memakai edge-tts (suara
+                Indonesia Gadis & Ardi; sekali <code>pip install edge-tts</code>, lalu tiap baris di-cache di
+                <code>public/library/audio/voice/</code>). Musik mengecil otomatis saat dialog, dan kalimat tampil sebagai teks
+                di bawah gambar. Geser kolom detik untuk mengatur jeda; aksen suara mengikuti karakter dan gaya bicara.
+              </p>
+
+              <div className="hr" />
               <div className="row wrap">
                 <button className="btn primary" onClick={save} disabled={busy}>Simpan & siapkan render</button>
                 {draft.id && <button className="btn danger" onClick={remove} disabled={busy}>Hapus</button>}
@@ -352,8 +416,9 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 <div className="warn" style={{ marginTop: 10 }}><b>Skor gagal dibuat:</b> {job.scoreError}</div>
               ) : job.audio ? (
                 <p className="note" style={{ marginBottom: 0 }}>
-                  Audio: public/{job.audio} — skor komedi + SFX disintesis offline dari naskah ini dan tertanam di MP4.
-                  Perintah di atas menjalankan <code>templates/audio/studio_score.py</code> lebih dulu.
+                  Audio: public/{job.audio} — skor komedi + SFX disintesis offline dari naskah ini, ditambah dialog bersuara
+                  (edge-tts) dan teks di layar; semuanya tertanam di MP4. Perintah di atas menjalankan
+                  <code>templates/audio/studio_score.py</code> lebih dulu.
                 </p>
               ) : (
                 <p className="note" style={{ marginBottom: 0 }}>
@@ -393,7 +458,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             <div className="playerbox" style={{ borderColor: film?.location.waktu === "pagi" ? "#7a5a33" : "#4a3520" }}>
               {film ? (
                 <Player
-                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title, set: film.script.set, tw: film.script.twist, a: film.audio })}
+                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title, set: film.script.set, tw: film.script.twist, d: film.script.dialog, a: film.audio })}
                   component={StudioFilm}
                   durationInFrames={studioFrames(film)}
                   compositionWidth={1080}
@@ -415,6 +480,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             <p className="note" style={{ marginBottom: 0 }}>
               {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${actsOf(c).join(" → ")}`).join("  /  ") : "tanpa pemain"}
               {film?.script.twist ? `  ·  twist: ${castName(film.script.twist.characterId)} → ${film.script.twist.action} @${film.script.twist.at}s` : ""}
+              {film?.script.dialog?.length ? `  ·  dialog: ${film.script.dialog.length} baris` : ""}
               {film?.audio ? `  ·  ♪ ${film.audio}` : "  ·  senyap"}
             </p>
           </div>
