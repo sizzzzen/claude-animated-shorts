@@ -5,6 +5,12 @@ timeline, camera, blocking and score, rendered by the shared engine (Three.js wo
 shared Python audio suite. `templates/whistle/` is a complete worked example — an 11 s short, "The First Whistle" —
 you can copy and rewrite.
 
+`templates/kampung/` is the second worked pack ("Layang-layang di Sawah", 15 s, `LayangSawah`). Its own `world.ts`
+builds a Javanese golden-hour terrace, and it is the reference for anything the whistle pack does not cover: a bespoke
+set, two characters in frame, hard cuts inside one place, a crane reveal, a prop on its own keyed path (the kite, with
+its string drawn as a `THREE.Line` from the boy's spool), and a second score module (`kampung_score.py`) built on
+suling/bonang/kendang/gong voices synthesized in the same suite.
+
 **Reused by every pack** (do not copy unless you need to change the look):
 
 | Piece | Files |
@@ -120,9 +126,22 @@ npx remotion still src/remotion.tsx FirstWhistle out/qa/f130.png --frame=130 --s
 npx remotion render src/remotion.tsx FirstWhistle out/qa/preview.mp4 --scale=0.5 --gl=angle --concurrency 3
 ```
 
+`tsconfig.json` only includes `src` and `templates/bridge`, so `npx tsc --noEmit` does not see a copied pack. Typecheck
+the pack explicitly, or a `void`ed helper or a mistyped key only shows up at render time:
+
+```powershell
+npx tsc --noEmit --strict --skipLibCheck --jsx react-jsx --target ES2022 --module ESNext `
+  --moduleResolution bundler --lib ES2022,DOM,DOM.Iterable --allowImportingTsExtensions `
+  --isolatedModules --moduleDetection force --useDefineForClassFields templates/<myfilm>/<Film>.tsx
+```
+
 Check the stills at: the first frame of every shot, each effect beat, the last frame, and both sides of every cut.
 Look for feet that float (missing `blob`), characters cropped mid-face, effects covering a mouth/eye, and foreground
 geometry between the camera and the subject (chains, posts) during moves.
+
+Also check the **last frame of each shot**, not just its first: a slow push or a crane drifts the framing, and the hero
+prop can slide into a frame edge by the cut. `templates/kampung/` hit exactly that — the held kite ended up clipped by
+the right edge at the end of the establishing shot until the push-in was cut to a third.
 
 Then the master:
 
@@ -143,3 +162,26 @@ Expect `nb_frames` = `TOTAL`, duration = `TOTAL / 30`, h264 + aac, 1080x1920. De
 
 Reference for the example (this machine): `whistle_full.mp4` — 330 frames, 11.000 s, 1080x1920, score
 -15.1 LUFS / -2.7 dBTP, 8.3 MB; a full-res render takes a few minutes at `--concurrency 3 --gl=angle`.
+
+## 8. What the second pack adds (`templates/kampung/`)
+
+- **A bespoke world.** `world.ts` is story-specific there: terraces, volcano, stilt houses, warung, palms, bananas,
+  straw stooks, and a kite built from unlit painted geometry (`MeshBasic`) plus a `THREE.Line` string rebuilt every
+  frame from the boy's spool to the kite's bridle. Anything that must never receive the toon shading is `MeshBasic`
+  and lives on `NOINK`.
+- **A prop on its own keyed path.** The kite is animated from `KITE_KEYS` in `story.ts` (eased, with sway and roll),
+  independent of the bridge physics. Because a kite that high is far from every size cue, it scales with altitude
+  (`ks = 1 + 4.6 * smooth((y - 5) / 24)`); without that it is a few pixels in the reveal.
+- **A camera-relative sun, frozen per shot.** `shotSun(id, ...)` bakes `az`/`el` into a direction on the first update of
+  each shot, so a crane can tilt without the sun sliding across the sky. Tune `az`/`el` per shot in `lights.ts`, not per
+  frame.
+- **Focus as a story beat.** The reveal pulls focus off the boy onto a point between him and the kite (`revealFocus`),
+  so the pair stay readable while the valley goes soft. `cInf` is the CoC in pixels; keep it <= 3.5 on wide shots or
+  the village turns to mush.
+- **Expressions are size-dependent.** `laugh` (the squeezed "><" eyes plus an open mouth) is a beat inside a close-up,
+  but once the head is under ~250 px in a 1080-wide frame the same face reads as a shout — the crane reveal looked
+  angry until both characters settled to `smile_closed` (happy arcs + closed smile) at 12.4–12.6 s. Judge every face at
+  the size it is actually on screen, and let the laughs resolve as the camera pulls away.
+- **A second score voice set.** `kampung_score.py` synthesizes bonang/kenong/gong (modal bronze), a suling (the suite's
+  `I.whistle` with more breath), kendang hand drum, crickets, wind and kite whooshes — all from `dsp.py` /
+  `instruments.py`, mastered through the same `mix.limiter` to -15.0 LUFS.

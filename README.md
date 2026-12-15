@@ -22,6 +22,7 @@ Proven on **The Bridge That Fell for a Song**, a 67.5 s short about the 1831 Bro
 | `src/` & root Vite configs | Browser preview app (`@remotion/player` on port `3000`) |
 | `templates/bridge/` | Full reusable source of the bridge short: world, characters, ink, lens blur, grade, story/camera |
 | `templates/whistle/` | Worked example of a **new** story pack ("The First Whistle", 11 s): own `story.ts` + `cast.ts`, shared engine |
+| `templates/kampung/` | Second worked pack ("Layang-layang di Sawah", 15 s): full Javanese rice-field world in `world.ts`, two-character blocking, hard cuts + crane reveal |
 | `templates/audio/` | Procedural Python audio synthesis (`numpy` + `scipy`): SFX, march music, ducked mastering (`mix.py`) |
 | `templates/scripts/` | Local rendering & QA utilities (`bridge-stills.mjs`, `bridge_shots.py`, `bridge_merge.py`, `sbs_sheet.py`, `short_qa.py`) |
 | `references/STYLE_BIBLE.md` | Narrative & visual formula measured across 20 reference shorts (study reference) |
@@ -58,6 +59,8 @@ The new-story example has its own score and master:
 ```bash
 npm run score:whistle  # 11 s waltz + whistle, -15 LUFS master
 npm run render:whistle # out/bridge/whistle_full.mp4 (1080x1920, 330 f)
+npm run score:kampung  # 15 s gamelan-flavoured cue in D (suling, bonang, kendang, gong), -15 LUFS master
+npm run render:kampung # out/bridge/kampung_full.mp4 (1080x1920, 450 f)
 ```
 
 `docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
