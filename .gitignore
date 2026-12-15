@@ -12,7 +12,7 @@ __pycache__/
 *.py[cod]
 .venv/
 
-# generated audio: recreate with `npm run score` (sourced from templates/audio)
+# generated audio: recreate with `npm run score` / `npm run score:whistle` (sourced from templates/audio)
 public/bridge/*_score.wav
 
 # unused formats from the Kenney kit (only the root *.glb files are loaded by world.ts)

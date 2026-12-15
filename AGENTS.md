@@ -31,6 +31,7 @@ Gemini handles all creative, narrative, spatial, and directional decisions:
 |---|---|
 | `src/` & root configs | Vite + React 19 + `@remotion/player` interactive browser preview entry (`npm run dev` on port `3000`). |
 | `templates/bridge/` | Complete reference short (*The Bridge That Fell for a Song*, 67.5 s, 2025 frames at 30 fps, `1080x1920`). Copy to create new shorts. |
+| `templates/whistle/` | Minimal new-story pack (*The First Whistle*, 11 s): own `story.ts` + `cast.ts` on the shared engine; the recommended starting point (`docs/NEW_STORY.md`). |
 | `templates/audio/` | Pure Python (`numpy` + `scipy`) DSP synthesis (`dsp.py`, `instruments.py`, `music.py`, `sfx_gen.py`, `sfx.py`, `mix.py`) and `timeline.py` / `cues.md`. |
 | `templates/scripts/` | Local rendering & QA utilities (`bridge-stills.mjs`, `bridge_shots.py`, `bridge_merge.py`, `sbs_sheet.py`, `short_qa.py`). |
 | `agent-skills/cartoon-3d-short/SKILL.md` | Complete production skill with calibrated visual/audio constants and readability traps. |

@@ -3,6 +3,7 @@ import { Composition, registerRoot } from "remotion";
 import { BridgeShort, BRIDGE_FRAMES } from "../templates/bridge/Bridge";
 import { BridgeRecut, RECUT_FRAMES } from "../templates/bridge/recut";
 import { BridgeTeaser, TEASER_FRAMES } from "../templates/bridge/teaser";
+import { WhistleShort, WHISTLE_FRAMES } from "../templates/whistle/Whistle";
 
 // The same world and edit at three framings. The camera keeps its vertical fov (Three.js fov is vertical), so a wider
 // frame reveals more of the town either side of the bridge instead of cropping the portrait composition. Every
@@ -46,6 +47,14 @@ const RemotionRoot: React.FC = () => {
         id="BridgeTeaser"
         component={BridgeTeaser}
         durationInFrames={TEASER_FRAMES}
+        fps={30}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="FirstWhistle"
+        component={WhistleShort}
+        durationInFrames={WHISTLE_FRAMES}
         fps={30}
         width={1080}
         height={1920}

@@ -17,9 +17,11 @@ Proven on **The Bridge That Fell for a Song**, a 67.5 s short about the 1831 Bro
 | `agent-skills/cartoon-3d-short/SKILL.md` | Portable production skill with calibrated visual/audio benchmarks & readability traps |
 | `docs/SETUP_AND_EXECUTION.md` | Dependency audit, AI Studio preview vs. local workstation MP4/audio build instructions |
 | `docs/BRIDGE_RENDER.md` | Runbook for the bridge deliverables: score generation, all four render commands, EDL sync contract, loudness targets, QA |
+| `docs/NEW_STORY.md` | How to author a new story: pack layout, `story.ts`/`cast.ts` contracts, score module, QA and verification |
 | `SKILL.md` | Root skill pointer synced to `agent-skills/cartoon-3d-short/SKILL.md` |
 | `src/` & root Vite configs | Browser preview app (`@remotion/player` on port `3000`) |
 | `templates/bridge/` | Full reusable source of the bridge short: world, characters, ink, lens blur, grade, story/camera |
+| `templates/whistle/` | Worked example of a **new** story pack ("The First Whistle", 11 s): own `story.ts` + `cast.ts`, shared engine |
 | `templates/audio/` | Procedural Python audio synthesis (`numpy` + `scipy`): SFX, march music, ducked mastering (`mix.py`) |
 | `templates/scripts/` | Local rendering & QA utilities (`bridge-stills.mjs`, `bridge_shots.py`, `bridge_merge.py`, `sbs_sheet.py`, `short_qa.py`) |
 | `references/STYLE_BIBLE.md` | Narrative & visual formula measured across 20 reference shorts (study reference) |
@@ -39,16 +41,25 @@ npm run dev
 Open port `3000` to scrub and play `BridgeShort` live via `@remotion/player`.
 
 ### 2. Creating a New Short with Gemini
-1. Read `GEMINI.md` and `agent-skills/cartoon-3d-short/SKILL.md`.
-2. Let Gemini handle **story research, narration script, beat sheet, camera/DOF planning (`story.ts`), scene/prop layout (`build.ts`), character direction (`cast.ts` / `toon.ts`), audio cue mapping, and visual QA**.
-3. Keep all pixel rendering deterministic inside **Three.js + Remotion** (`templates/bridge/Bridge.tsx`) and local audio synthesis inside **Python DSP** (`templates/audio/`).
-4. See `docs/SETUP_AND_EXECUTION.md` for full local 2K MP4 rendering (`npx remotion render`), FFmpeg muxing, Python audio mixing, and automated QA (`short_qa.py`) setup.
+1. Read `GEMINI.md`, `agent-skills/cartoon-3d-short/SKILL.md` and `docs/NEW_STORY.md`.
+2. Copy `templates/whistle/` as the starting pack and rewrite `story.ts` (shots, camera, lens) + `cast.ts` (blocking).
+3. Add a `<film>_score.py` in `templates/audio/` keyed to the same `BEATS`, register the composition, then preview at `--scale 0.5` before the master.
+4. Keep all pixel rendering deterministic inside **Three.js + Remotion** and local audio synthesis inside **Python DSP**.
+5. See `docs/SETUP_AND_EXECUTION.md` for the dependency matrix and `docs/NEW_STORY.md` for the QA checklist.
 
 ### 3. Render the scored cuts
 ```bash
 npm run score          # synthesise + master the recut and teaser scores
 npm run render:all     # 9:16, 16:9 and 1:1 recut masters + the 15 s teaser
 ```
+
+The new-story example has its own score and master:
+
+```bash
+npm run score:whistle  # 11 s waltz + whistle, -15 LUFS master
+npm run render:whistle # out/bridge/whistle_full.mp4 (1080x1920, 330 f)
+```
+
 `docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
 
 ---

@@ -9,10 +9,12 @@
     "lint": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "score": "python templates/audio/recut_score.py",
+    "score:whistle": "python templates/audio/whistle_score.py",
     "render:recut": "remotion render src/remotion.tsx BridgeRecut out/bridge/bridge_recut_full.mp4 --concurrency 3 --gl=angle",
     "render:wide": "remotion render src/remotion.tsx BridgeRecutWide out/bridge/bridge_recut_wide_full.mp4 --concurrency 3 --gl=angle",
     "render:square": "remotion render src/remotion.tsx BridgeRecutSquare out/bridge/bridge_recut_square_full.mp4 --concurrency 3 --gl=angle",
     "render:teaser": "remotion render src/remotion.tsx BridgeTeaser out/bridge/bridge_teaser.mp4 --concurrency 3 --gl=angle",
+    "render:whistle": "remotion render src/remotion.tsx FirstWhistle out/bridge/whistle_full.mp4 --concurrency 3 --gl=angle",
     "render:all": "npm run render:recut && npm run render:wide && npm run render:square && npm run render:teaser"
   },
   "dependencies": {
