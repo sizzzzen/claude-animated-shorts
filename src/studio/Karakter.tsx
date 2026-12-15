@@ -49,7 +49,7 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
     if (!p) return;
     setDraft((d) => d ? {
       ...d, role: p.role, scale: p.scale,
-      outfit: { skin: "#ebbb92", ...p.outfit } as Outfit,
+      outfit: { skin: "#ebbb92", build: p.build, ...p.outfit } as Outfit,
     } : d);
     touch();
   };

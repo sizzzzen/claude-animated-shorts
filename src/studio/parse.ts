@@ -133,7 +133,7 @@ const GARMENT: [RegExp, "jacket" | "pants" | "boots" | "dress" | "batik" | "hair
 export const parseCharacter = (prompt: string, taken: string[] = []): CharacterSpec => {
   const role = roleOf(prompt);
   const base = ROLE_PRESETS[role] ?? ROLE_PRESETS.bapak;
-  const outfit = { skin: "#ebbb92", ...base.outfit } as Outfit;
+  const outfit = { skin: "#ebbb92", build: base.build, ...base.outfit } as Outfit;
   const unsupported: string[] = [];
   const name = nameOf(prompt, role);
   let explicitDress = false, explicitBlouse = false;

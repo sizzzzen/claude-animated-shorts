@@ -10,7 +10,8 @@ const make = (id: string, name: string, role: keyof typeof ROLE_PRESETS, seed: n
   const p = ROLE_PRESETS[role];
   return {
     id, name, role: p.role, prompt: "", seed,
-    outfit: { skin: "#ebbb92", ...p.outfit } as Outfit,
+    // the preset's build belongs in the outfit (the app writes it there on save); without it a child is drawn adult-bodied
+    outfit: { skin: "#ebbb92", build: p.build, ...p.outfit } as Outfit,
     scale: p.scale,
     createdAt: at,
     ...patch,
