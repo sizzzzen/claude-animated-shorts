@@ -130,6 +130,7 @@ export const ROLE_PRESETS: Record<string, { role: string; build: Build; outfit: 
   tentara: { role: "tentara", build: "adult", scale: 1, outfit: { jacket: "#357650", pants: "#3d4440", boots: "#2a2320", hat: "shako", belt: "#f1efe6", rifle: true } },
   pemuda: { role: "pemuda", build: "adult", scale: 1, outfit: { jacket: "#4f7a8a", pants: "#3b4a63", boots: "#e8e2d4", hat: "hair", hair: "#221d20" } },
   pemudi: { role: "pemudi", build: "adult", scale: 1, outfit: { jacket: "#c9788d", pants: "#4d4a63", boots: "#e8e2d4", hat: "hair", hair: "#2a1d1a" } },
+  muslimah: { role: "muslimah", build: "adult", scale: 1, outfit: { jacket: "#5b4268", pants: "#4a3a4c", boots: "#3a2a20", hat: "bonnet", hijab: "#e9cf8f", dress: "#7d5a86" } },
 };
 
 export const defaultFlags = (kind: LocKind): LocationFlags =>

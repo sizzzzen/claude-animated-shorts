@@ -20,7 +20,7 @@ const hash = (s: string) => {
 export const seedOf = (s: string, n = 7) => 1 + (hash(s) % n);
 
 /** Indonesian "ber-" verbs carry the garment ("berkemeja", "berkerudung", "berseragam"): drop the prefix on stems we know */
-const BER_STEMS = "kerudung|jilbab|hijab|selendang|topi|peci|kopiah|songkok|blangkon|kemeja|kaos|baju|jaket|kebaya|celana|sepatu|batik|rambut|kulit|kumis|jenggot|janggut|brewok|seragam|sarung|rok|gaun|kacamata";
+const BER_STEMS = "kerudung|jilbab|hijab|selendang|topi|peci|kopiah|songkok|blangkon|kemeja|kaos|baju|jaket|kebaya|celana|sepatu|batik|rambut|kulit|kumis|jenggot|janggut|brewok|seragam|sarung|rok|gaun|gamis|abaya|jubah|kacamata";
 const BER_RE = new RegExp(`\\bber(${BER_STEMS})\\b`, "g");
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(BER_RE, " $1 ").replace(/\s+/g, " ").trim()} `;
 const has = (c: string, re: RegExp) => re.test(c);
@@ -48,7 +48,7 @@ const KNOWN = new Set<string>([
   "bapak", "ibu", "anak", "kakek", "nenek", "pedagang", "tentara", "pemuda", "pemudi", "gadis", "remaja", "perjaka",
   "peci", "kopiah", "songkok", "blangkon", "iket", "topi", "cap", "caping", "jerami", "kerudung", "jilbab", "hijab", "selendang",
   "kemeja", "kaos", "baju", "jaket", "kebaya", "rompi", "seragam", "blus", "koko", "safari", "celana", "sarung", "jeans",
-  "rok", "gaun", "dress", "sepatu", "sandal", "boot", "selop", "batik", "rambut", "sanggul", "gelung", "kulit",
+  "rok", "gaun", "dress", "gamis", "gamish", "abaya", "jubah", "sepatu", "sandal", "boot", "selop", "batik", "rambut", "sanggul", "gelung", "kulit",
   "kumis", "brewok", "jenggot", "janggut", "moustache", "sawo", "matang", "langsat", "gelap",
 ]);
 const unknown = (raw: string) => {
@@ -89,6 +89,7 @@ const ROLE_RULES: [RegExp, string][] = [
   [/\b(pemudi|gadis)\b/, "pemudi"],
   [/\b(pemuda|remaja|perjaka)\b/, "pemuda"],
   [/\b(anak|bocah|kid|putra|putri)\b/, "anak"],
+  [/\b(muslimah|hijab|kerudung|jilbab)\b/, "muslimah"],
   [/\b(bapak|ayah|pak|bapak-bapak)\b/, "bapak"],
   [/\b(ibu|emak|bu|mamak|mbak)\b/, "ibu"],
 ];
@@ -101,15 +102,16 @@ export const roleOf = (prompt: string) => {
 
 const ROLE_LABEL: Record<string, string> = {
   bapak: "Bapak", ibu: "Ibu", anak: "Anak", kakek: "Kakek", nenek: "Nenek", pedagang: "Pedagang", tentara: "Tentara",
-  pemuda: "Pemuda", pemudi: "Pemudi",
+  pemuda: "Pemuda", pemudi: "Pemudi", muslimah: "Muslimah",
 };
 
-/** "Bapak Budi", "bernama Sari", "namanya Joko" — otherwise the role label */
+/** "Bapak Budi", "Bu Dwi", "bernama Sari", "namanya Joko" — an honorific stays part of the name; otherwise the role label */
+const HONORIFIC: Record<string, string> = { pak: "Pak", bapak: "Bapak", bu: "Bu", ibu: "Ibu", mas: "Mas", mbak: "Mbak", kak: "Kak" };
 const nameOf = (prompt: string, role: string) => {
   const a = prompt.match(/\b(?:bernama|namanya)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
   if (a) return a[1];
-  const b = prompt.match(/\b(?:pak|bapak|bu|ibu|mas|mbak|kak)\s+([A-Z][a-z]+)/);
-  if (b) return b[1];
+  const b = prompt.match(/\b([Pp]ak|[Bb]apak|[Bb]u|[Ii]bu|[Mm]as|[Mm]bak|[Kk]ak)\s+([A-Z][a-z]+)/);
+  if (b) return `${HONORIFIC[b[1].toLowerCase()]} ${b[2]}`;
   return ROLE_LABEL[role] ?? "Warga";
 };
 
@@ -120,7 +122,7 @@ export type CharDraft = {
 
 /** "kemeja hijau army" -> jacket; the garment nearest the colour owns it */
 const GARMENT: [RegExp, "jacket" | "pants" | "boots" | "dress" | "batik" | "hair"][] = [
-  [/\b(rok|gaun|dress)\b/, "dress"],
+  [/\b(rok|gaun|dress|gamis|gamish|abaya|jubah)\b/, "dress"],
   [/\b(kebaya|kemeja|kaos|baju|jaket|rompi|seragam|blus|koko|safari)\b/, "jacket"],
   [/\b(celana|sarung|jeans)\b/, "pants"],
   [/\b(sepatu|sandal|sandal jepit|boot|selop)\b/, "boots"],
@@ -134,6 +136,7 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
   const outfit = { skin: "#ebbb92", ...base.outfit } as Outfit;
   const unsupported: string[] = [];
   const name = nameOf(prompt, role);
+  let explicitDress = false, explicitBlouse = false;
 
   for (const raw of clauses(prompt)) {
     const c = norm(raw);
@@ -146,7 +149,7 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
     else if (has(c, /\b(blangkon|iket|ikat kepala)\b/)) { outfit.hat = "peci"; hit = true; }
     else if (has(c, /\b(caping|topi jerami|jerami)\b/)) { outfit.hat = "cap"; outfit.cap = "#c8a35a"; hit = true; }
     else if (has(c, /\b(topi|cap|kepala)\b/) && !has(c, /\btopi jerami\b/)) { outfit.hat = "cap"; outfit.cap = col ?? "#c8a35a"; hit = true; }
-    else if (has(c, /\b(kerudung|jilbab|hijab|selendang)\b/)) { outfit.hat = "bonnet"; hit = true; }
+    else if (has(c, /\b(kerudung|jilbab|hijab|selendang)\b/)) { outfit.hat = "bonnet"; outfit.hijab = col ?? "#e9cf8f"; hit = true; }
 
     // hair
     if (has(c, /\b(rambut|sanggul|gelung|digelung)\b/)) {
@@ -168,10 +171,16 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
     for (const [re, key] of GARMENT) {
       if (!re.test(c)) continue;
       const value = col;
-      if (key === "jacket" && value) { outfit.jacket = value; outfit.batik = undefined; hit = true; }
+      if (key === "jacket" && value) { outfit.jacket = value; outfit.batik = undefined; hit = true; if (has(c, /\b(kebaya|kemeja|kaos|baju|jaket|rompi|blus|koko|safari)\b/)) explicitBlouse = true; }
       else if (key === "pants" && value) { outfit.pants = value; hit = true; }
       else if (key === "boots" && value) { outfit.boots = value; hit = true; }
-      else if (key === "dress" && value) { outfit.dress = value; hit = true; }
+      else if (key === "dress") {
+        outfit.dress = value ?? outfit.dress ?? outfit.jacket;
+        // one-colour gamis: unless the sentence names a separate blouse, the shoulders take the dress colour
+        if (value && !has(c, /\b(kebaya|kemeja|kaos|baju|jaket|rompi|blus|koko|safari)\b/)) outfit.jacket = value;
+        explicitDress = true;
+        hit = true;
+      }
       else if (key === "batik") { outfit.batik = value ?? "#e6c68e"; hit = true; }
       else if (key === "hair" && value) { outfit.hair = value; hit = true; }
       else if (value) { hit = true; }
@@ -179,8 +188,9 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
       break;
     }
 
-    // a bare "berkemeja" with no colour still confirms the preset shirt
-    if (has(c, /\b(berkemeja|berbaju|berpakaian|mengenakan|memakai)\b/) && col) {
+    // a bare "berkemeja" with no colour still confirms the preset shirt (unless the clause dresses the head)
+    const headwear = has(c, /\b(kerudung|jilbab|hijab|selendang|peci|kopiah|songkok|blangkon|iket|topi|cap|caping|jerami)\b/);
+    if (!headwear && has(c, /\b(berkemeja|berbaju|berpakaian|mengenakan|memakai)\b/) && col) {
       const key = GARMENT.find(([re]) => re.test(c))?.[1];
       if (!key || key === "jacket") { outfit.jacket = col; hit = true; }
     }
@@ -193,6 +203,8 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
 
   // a prompt that names no colour keeps the preset; make sure a hat has its colour field
   if (outfit.hat === "cap" && !outfit.cap) outfit.cap = "#c8a35a";
+  // an explicit blouse/kebaya overrides the preset's gamis ("Ibu berhijab dan berkebaya")
+  if (!explicitDress && explicitBlouse) outfit.dress = undefined;
 
   return {
     id: "",

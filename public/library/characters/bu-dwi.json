@@ -1,0 +1,20 @@
+{
+  "id": "bu-dwi",
+  "name": "Bu Dwi",
+  "role": "muslimah",
+  "prompt": "Bu Dwi memakai hijab biru muda dan gamis panjang berwarna ungu",
+  "outfit": {
+    "skin": "#ebbb92",
+    "jacket": "#6b4a8f",
+    "pants": "#4a3a4c",
+    "boots": "#3a2a20",
+    "hat": "bonnet",
+    "hijab": "#6fa8dc",
+    "dress": "#6b4a8f",
+    "build": "adult"
+  },
+  "seed": 7,
+  "scale": 1,
+  "unsupported": [],
+  "createdAt": "2026-12-15T14:37:27.776Z"
+}

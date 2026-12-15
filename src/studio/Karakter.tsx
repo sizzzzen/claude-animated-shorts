@@ -147,10 +147,12 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                   <CharacterCanvas outfit={draft.outfit} seed={seed} width={300} height={500} />
                 </div>
                 <div className="chips" style={{ marginTop: 10 }}>
-                  <span className="chip"><i className="sw" style={{ background: draft.outfit.jacket }} /> kemeja</span>
+                  <span className="chip"><i className="sw" style={{ background: draft.outfit.jacket }} /> {draft.outfit.dress ? "bahu" : "kemeja"}</span>
                   <span className="chip"><i className="sw" style={{ background: draft.outfit.pants }} /> celana</span>
                   <span className="chip"><i className="sw" style={{ background: draft.outfit.boots }} /> sepatu</span>
                   <span className="chip"><i className="sw" style={{ background: draft.outfit.skin ?? "#ebbb92" }} /> kulit</span>
+                  {draft.outfit.dress && <span className="chip"><i className="sw" style={{ background: draft.outfit.dress }} /> gamis</span>}
+                  {draft.outfit.hat === "bonnet" && <span className="chip"><i className="sw" style={{ background: draft.outfit.hijab ?? "#e9cf8f" }} /> kerudung</span>}
                   {draft.outfit.batik && <span className="chip"><i className="sw" style={{ background: draft.outfit.batik }} /> batik</span>}
                 </div>
                 {!!draft.unsupported?.length && (
@@ -205,16 +207,26 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                     </select>
                   </Field>
 
-                  <ColorPick label="Kemeja / kebaya" value={draft.outfit.jacket} onChange={(v) => { touch(); setOut({ jacket: v }); }} />
+                  <ColorPick label={draft.outfit.dress ? "Bahu / bagian dalam" : "Kemeja / kebaya"} value={draft.outfit.jacket} onChange={(v) => { touch(); setOut({ jacket: v }); }} />
                   <ColorPick label="Celana / rok" value={draft.outfit.pants} onChange={(v) => { touch(); setOut({ pants: v }); }} />
                   <ColorPick label="Sepatu" value={draft.outfit.boots} onChange={(v) => { touch(); setOut({ boots: v }); }} />
                   {draft.outfit.hat === "cap" && <ColorPick label="Warna topi" value={draft.outfit.cap ?? "#c8a35a"} onChange={(v) => { touch(); setOut({ cap: v }); }} />}
+                  {draft.outfit.hat === "bonnet" && <ColorPick label="Warna kerudung" value={draft.outfit.hijab ?? "#e9cf8f"} onChange={(v) => { touch(); setOut({ hijab: v }); }} />}
+                  {draft.outfit.dress && <ColorPick label="Warna gamis" value={draft.outfit.dress} onChange={(v) => { touch(); setOut({ dress: v }); }} />}
                   {draft.outfit.hat === "hair" && <ColorPick label="Warna rambut" value={draft.outfit.hair ?? "#221d20"} onChange={(v) => { touch(); setOut({ hair: v }); }} />}
                   {!["cap", "hair"].includes(draft.outfit.hat ?? "") && <ColorPick label="Warna rambut" value={draft.outfit.hair ?? "#221d20"} onChange={(v) => { touch(); setOut({ hair: v }); }} />}
                 </div>
 
                 <div className="hr" />
                 <div className="row wrap">
+                  <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.dress}
+                      onChange={(e) => { touch(); setOut({ dress: e.target.checked ? draft.outfit.dress ?? draft.outfit.jacket : undefined }); }} />
+                    gamis panjang
+                  </label>
+                  {draft.outfit.dress && (
+                    <input type="color" value={draft.outfit.dress} onChange={(e) => { touch(); setOut({ dress: e.target.value }); }} />
+                  )}
                   <label className="chip" style={{ cursor: "pointer" }}>
                     <input type="checkbox" checked={!!draft.outfit.batik}
                       onChange={(e) => { touch(); setOut({ batik: e.target.checked ? draft.outfit.batik ?? "#e6c68e" : undefined }); }} />
