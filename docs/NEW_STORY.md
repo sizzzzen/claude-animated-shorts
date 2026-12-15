@@ -199,7 +199,7 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
 |---|---|---|
 | `CharacterSpec` | `public/library/characters/` | `outfit` (the exact `Outfit` toon.ts draws) + `seed` (head shape 1..7) + `scale` |
 | `LocationSpec` | `public/library/locations/` | `kind` (`sawah` / `pasar`), `waktu` (`senja` / `pagi`), `props` flags, `seed` |
-| `ScriptSpec` | `public/library/scripts/` | `locationId`, `cast` (character + action + ground `at` + facing), `seconds` (12/15/18) |
+| `ScriptSpec` | `public/library/scripts/` | `locationId`, `cast` (character + per-shot `actions` + ground `at` + facing), `set` (a `lapak-ayam` and when it is knocked over), `seconds` (12/15/18) |
 
 - **One composition.** `StudioFilm` takes `{ location, characters, script }` (a `FilmProps`), builds the world and a
   `makeTimeline` from it, and renders three equal shots (wide → medium → close that cranes). `calculateMetadata`
@@ -207,12 +207,34 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
 - **Everything is deterministic.** A character is just an `Outfit` + seed for `toon.ts`, so the same document is
   byte-identical at any distance. The cameras are cast-aware: `story.ts` solves each shot's distance from the cast's
   bounds, so two people 4 m apart and one person alone both stay framed.
+- **Three shots, three actions.** A cast entry still has one `action` (old scripts keep working), but the studio writes
+  `actions: [Action, Action, Action]` so a character can arrive, do something, then react. The vocabulary is
+  `berdiri | melambai | tertawa | menunjuk | berjalan | berlari | marah | kaget | takut | usil | malu`. The new ones
+  are poses, not just faces: *marah* = hand on the hip + pointing arm, *kaget* = both arms up, *takut* = hands raised in
+  front of the chest, *usil* = one arm reaching up to the goods on the counter, *malu* = hands clasped at the waist. A
+  walk or run only moves during the shot that asks for it, so arrival and reaction can share one 15 s film. The wide
+  shot also solves its distance from the cast span, so a customer walking in at the left edge is inside the frame from
+  frame one instead of being sliced by it.
+- **A stall that reacts.** `set: [{ kind: "lapak-ayam", characterId, knockAt }]` builds a chicken stall (table, cloth
+  valance, chopping board, basin of raw chicken, painted *AYAM POTONG / SEGAR* sign) where the vendor stands when the
+  sale happens — so a vendor who walks in still ends up behind it. `knockAt` is film time: the table takes a damped
+  knock, the basin tips off the edge, and the pieces arc to the ground with a little bone and skin so they read as
+  chicken, not pebbles. A character whose action is `usil` reaches for the goods over the 1.9 s before the knock; on a
+  child the hand rises above the shoulder, because a child's hand only meets a counter that way. At the knock everybody
+  gasps, then settles into the reaction the next shot already asks for (the vendor starts scolding, the culprit cowers)
+  — so the cut into the close-up lands on a pose the story has earned. Without a `knockAt`, reactions are unchanged.
 - **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save), *Lokasi* (prompt → flags → live Player
-  preview of the real set), *Naskah* (cast, actions, positions, title/seconds → Player preview → save → a copyable
-  render command). Previews are the real composition, not mockups.
+  preview of the real set), *Naskah* (cast, three action selects per player, positions, stall + knock time,
+  title/seconds → Player preview → save → a copyable render command). Previews are the real composition, not mockups.
 - **Offline prompt parser** (`src/studio/parse.ts`): Indonesian keywords → canonical spec. It reads roles, garments,
   colours, headwear, skin, place kind, time of day and set dressing, and returns whatever it did not understand in
-  `unsupported` so the UI can show it instead of dropping it. No network call and no model.
+  `unsupported` so the UI can show it instead of dropping it. No network call and no model. For scripts it reads the
+  three beats (arrival → mischief → anger), assigns one action per shot, infers a chicken `lapak-ayam` when the prompt
+  says *penjual ayam* / *jual ayam* in a market, and puts the knock 1.9 s into the second shot. A stall script then gets
+  stall blocking instead of the generic slots: the seller ends up behind the counter, the culprit ends in reach of the
+  basin (using the same walk arithmetic the renderer integrates), and the rest of the family waits on the customer side.
+  The lapak's `characterId` is also the film's lead, so the close-up belongs to the seller even if they are not first
+  in the cast list.
 - **The dev API** (`vite.config.ts`, `studio-library` plugin) lists/saves/deletes documents and writes the film payload
   (`public/library/films/<id>.json`, git-ignored). It seeds the library on first run from `templates/studio/seed.ts`.
 - **Render:** copy the command from *Naskah*, or

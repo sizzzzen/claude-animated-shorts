@@ -7,7 +7,8 @@ export type V3 = [number, number, number];
 export type Build = "kid" | "adult" | "stout";
 export type Waktu = "senja" | "pagi";
 export type LocKind = "sawah" | "pasar";
-export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari";
+export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari"
+  | "marah" | "kaget" | "takut" | "usil" | "malu";
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berdiri", label: "Berdiri" },
@@ -16,6 +17,11 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "menunjuk", label: "Menunjuk" },
   { id: "berjalan", label: "Berjalan" },
   { id: "berlari", label: "Berlari" },
+  { id: "marah", label: "Marah" },
+  { id: "kaget", label: "Kaget" },
+  { id: "takut", label: "Takut" },
+  { id: "usil", label: "Usil" },
+  { id: "malu", label: "Malu" },
 ];
 
 export type CharacterSpec = {
@@ -60,10 +66,22 @@ export type LocationSpec = {
 
 export type CastEntry = {
   characterId: string;
+  /** the default action, used by every shot when `actions` is absent (old documents) */
   action: Action;
+  /** optional per-shot actions: the studio film has three shots, so a character can arrive, do something, then react */
+  actions?: Action[];
   /** ground position on the set, metres */
   at: [number, number];
   facing: 1 | -1;
+};
+
+/** a set piece the script brings to a location. A lapak is placed in front of the first cast member (the vendor). */
+export type SetPiece = {
+  kind: "lapak-ayam";
+  /** the seller the stall stands in front of; omitted = the first cast member */
+  characterId?: string;
+  /** seconds into the film when the goods are knocked over; omitted = the stall stays tidy */
+  knockAt?: number;
 };
 
 export type ScriptSpec = {
@@ -72,6 +90,7 @@ export type ScriptSpec = {
   prompt: string;
   locationId: string;
   cast: CastEntry[];
+  set?: SetPiece[];
   /** film length; three shots share it evenly */
   seconds: 12 | 15 | 18;
   createdAt: string;

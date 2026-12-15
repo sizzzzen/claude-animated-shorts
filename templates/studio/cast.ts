@@ -5,7 +5,7 @@ import * as THREE from "three";
 import {
   Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow,
 } from "./toon";
-import { FPS, Timeline, clamp01 } from "./story";
+import { FPS, Timeline, clamp01, actionsOf } from "./story";
 import { NOINK } from "./ink";
 import { cardShade, blobMaterial, CARD_K } from "./cardshade";
 import type { Action } from "./spec";
@@ -198,6 +198,7 @@ const actOf = (a: Action, u: number, t: number) => {
   const settle = clamp01((u - 0.55) / 0.2);
   let expr: Expr = "smile_closed", headTilt = -2, tilt = 1.1 * Math.sin(2 * Math.PI * 0.24 * t + 0.6), look = 0.06;
   let wave: number | undefined;
+  let pose: FrontOpts["pose"] = undefined;
   switch (a) {
     case "melambai":
       expr = settle > 0 ? "grin" : "smile";
@@ -217,6 +218,45 @@ const actOf = (a: Action, u: number, t: number) => {
       headTilt = -3;
       look = 0.2;
       break;
+    case "marah":
+      // scolding: stern face, left hand on the hip, right arm jabbing at the culprit, body rocking forward
+      expr = "stern";
+      pose = "scold";
+      wave = -2.2 + 0.35 * Math.sin(2 * Math.PI * 2.4 * t);
+      headTilt = -2;
+      tilt = 1.9 + 0.9 * Math.sin(2 * Math.PI * 1.1 * t);
+      look = 0.22;
+      break;
+    case "kaget":
+      expr = "shock";
+      pose = "shock";
+      headTilt = -5;
+      tilt = -1.4;
+      look = 0.02;
+      break;
+    case "takut":
+      expr = "nervous";
+      pose = "guard";
+      headTilt = 3;
+      tilt = -2.4;
+      look = -0.18;
+      break;
+    case "usil":
+      // the kid dragging a hand across the goods, leaning over them with a grin
+      expr = "grin";
+      pose = "sweep";
+      wave = Math.sin(2 * Math.PI * 2.1 * t);
+      headTilt = -3;
+      tilt = -2.6;
+      look = -0.26;
+      break;
+    case "malu":
+      expr = "nervous";
+      pose = "clasp";
+      headTilt = 4;
+      tilt = -1.2;
+      look = -0.2;
+      break;
     case "berlari":
       expr = "grin";
       headTilt = -3;
@@ -232,36 +272,61 @@ const actOf = (a: Action, u: number, t: number) => {
       headTilt = -2 + 1.4 * Math.sin(2 * Math.PI * 0.21 * t);
       break;
   }
-  return { expr, headTilt, tilt, look, wave };
+  return { expr, headTilt, tilt, look, wave, pose };
 };
 
 /** everything with a face in shot `id` at time t, built from the script's cast */
 export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
   const out: Stage = { places: [], fx: [] };
   const shot = tl.shots.find((s) => Math.round(t * FPS) >= s.a && Math.round(t * FPS) < s.b) ?? tl.shots[tl.shots.length - 1];
+  const si = Math.max(0, tl.shots.indexOf(shot));
   LNAME = shot.light === "morning" ? "golden" : shot.light;
   findSun(cam, SUN);
   const u = clamp01(t / Math.max(0.001, tl.totalSeconds));
 
+  // a scripted stall knock: the culprit freezes, the witnesses gasp, then everyone settles into the reaction the
+  // next shot already asks for, so the cut into the last shot lands on a pose the story has earned
+  const knockAt = tl.props.script.set?.find((s) => s.kind === "lapak-ayam")?.knockAt;
+  const shotSec = tl.shotLen / FPS;
+  const knockShot = knockAt !== undefined ? Math.min(2, Math.floor(knockAt / Math.max(0.001, shotSec))) : -1;
+  // the mischief is a slow reach that only lands on the goods on the beat before the knock
+  const lean = knockAt !== undefined ? clamp01((t - (knockAt - 1.9)) / 1.9) : 1;
+
   tl.cast.forEach((cp, i) => {
     const e = cp.entry, ch = cp.ch;
     const at = cp.at(t);
-    const moving = e.action === "berjalan" || e.action === "berlari";
-    const run = e.action === "berlari";
+    let act = actionsOf(e)[si] ?? e.action;
+    let back = 0;
+    if (knockAt !== undefined && si === knockShot && t >= knockAt) {
+      const next = actionsOf(e)[Math.min(2, si + 1)];
+      const settleInto = (delay: number, fallback: Action) => {
+        if (t < knockAt + delay) { act = "kaget"; return; }
+        act = next === "takut" || next === "malu" || next === "marah" || next === "kaget" ? next : fallback;
+      };
+      if (act === "usil") {
+        settleInto(0.45, "takut");
+        // he backs off the stall while the basin is still rolling
+        back = clamp01((t - knockAt - 0.45) / 0.4) * 0.18;
+      } else if (act === "berdiri" || act === "berjalan" || act === "berlari") settleInto(0.7, "berdiri");
+    }
+    const x = at[0], z = at[2] + back;
+    const moving = act === "berjalan" || act === "berlari";
+    const run = act === "berlari";
     const speed = run ? 2.6 : 1.65;
     const phase = moving ? q((t * speed) % 1, 120) : 0;
-    const { expr, headTilt, tilt, look, wave } = actOf(e.action, u, t);
+    const { expr, headTilt, tilt, look, wave, pose } = actOf(act, u, t);
     const blink = lidAt(t, 31 + i * 7);
     const fo: FrontOpts = {
-      mode: moving ? (run ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave,
+      mode: moving ? (run ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave, pose,
+      reach: act === "usil" ? lean : undefined,
       blink, facing: e.facing, lift: run ? 70 : 55, phase,
       prop: ch.prop === "spool" && !moving ? "spool" : null,
     };
     // the packs keep every speaker in the front drawing (profile is only for a hero turn): a library character is
     // always recognisable, whichever direction it walks
-    out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1], at[2],
+    out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, x, at[1], z,
       { side: false, mirror: false }, fo, {}, ch.scale));
-    blob(out, at[0], at[1], at[2], ch.scale);
+    blob(out, x, at[1], z, ch.scale);
   });
   return out;
 };

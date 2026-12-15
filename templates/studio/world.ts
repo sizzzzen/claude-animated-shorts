@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { staticFile } from "remotion";
-import { Batch, V, lam, prop, quad, Kit } from "./build";
+import { Batch, V, lam, prop, quad, boxGeo, Kit } from "./build";
 import { cloudHD } from "./paint";
 import { NOINK } from "./ink";
 import { TONE, CHAR, untone, twoTone } from "./shade";
@@ -17,7 +17,7 @@ import type { FilmProps, LocationSpec } from "./spec";
 import {
   makeMats, Mats, groundQuad, bund, path, rumah, warung, lumbung, masjid, fence, laundry,
   palm, banana, bamboo, papaya, farmer, stook, clumpTex, strawClumpTex, los, keranjang, karung,
-  lampu, smokeTex, discTex, haloTex, flagMat,
+  lampu, smokeTex, discTex, haloTex, flagMat, signMat,
 } from "./kit";
 
 // ---------------- assets ----------------
@@ -54,6 +54,13 @@ export class World {
   private plume: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; k: number }[] = [];
   private frustum = new THREE.Frustum();
   private m4 = new THREE.Matrix4(); private v = new THREE.Vector3(); private sph = new THREE.Sphere();
+  /** a script's chicken stall: the table, the basin, the pieces and the time they were knocked over */
+  private lapak: {
+    grp: THREE.Group;
+    basin: THREE.Group;
+    pieces: { g: THREE.Group; start: THREE.Vector3; vel: THREE.Vector3; spin: THREE.Vector3; land: number }[];
+    knockAt: number;
+  } | null = null;
 
   constructor(props: FilmProps, kit: Kit) {
     this.tl = makeTimeline(props);
@@ -110,6 +117,7 @@ export class World {
     }
     if (pas) this.buildPasar(kit, M);
     else this.buildSawah(kit, M);
+    this.buildLapak(M);
   }
 
   // ---------------- sets ----------------
@@ -310,6 +318,78 @@ export class World {
     }
     vb.build(R);
     this.mountain(R, [180, -6, -900, 260, 130, 1.15], M.ridge);
+  }
+
+  /** the script's chicken stall: table, cloth, chopping board, basin of raw chicken, painted sign above the vendor */
+  private buildLapak(M: Mats) {
+    const sp = this.tl.props.script.set?.find((s) => s.kind === "lapak-ayam");
+    if (!sp) return;
+    const lead = this.tl.lead;
+    const grp = new THREE.Group();
+    // stand the counter where the vendor actually is when the sale happens, so a vendor who walks in still ends up behind
+    // it (their script `at` is only the start of the walk)
+    const at = lead.at(sp.knockAt ?? this.tl.shotLen / FPS);
+    grp.position.set(at[0], 0, at[2] + 0.68);
+    this.root.add(grp);
+
+    const b = new Batch();
+    for (const sx of [-0.82, 0.82]) for (const sz of [-0.24, 0.24])
+      b.add(new THREE.CylinderGeometry(0.045, 0.055, 0.8, 8).translate(0, 0.4, 0), M.wood, new THREE.Matrix4().makeTranslation(sx, 0, sz));
+    b.add(boxGeo(V(-0.95, 0.78, -0.32), V(0.95, 0.82, 0.32), 2), M.plank);
+    // the cloth hangs over the customer side, stopping below the tabletop so the board and the goods stay visible
+    b.add(boxGeo(V(-0.95, 0.3, 0.3), V(0.95, 0.79, 0.335), 0), M.clothRed);
+    // chopping board on the vendor's side
+    b.add(boxGeo(V(-0.8, 0.84, -0.2), V(-0.06, 0.865, 0.2), 0), M.wood);
+    // two bamboo posts and the painted board above the vendor's head
+    for (const sx of [-0.92, 0.92])
+      b.add(new THREE.CylinderGeometry(0.03, 0.035, 1.75, 6).translate(0, 0.875, 0), M.bamboo, new THREE.Matrix4().makeTranslation(sx, 0.82, -0.3));
+    b.add(new THREE.CylinderGeometry(0.028, 0.028, 1.9, 6).rotateZ(Math.PI / 2), M.bamboo, new THREE.Matrix4().makeTranslation(0, 2.56, -0.3));
+    b.add(new THREE.PlaneGeometry(1.7, 0.62), signMat("AYAM POTONG", "SEGAR"), new THREE.Matrix4().makeTranslation(0, 2.2, -0.29));
+    b.build(grp);
+
+    const MEAT = lam("sMeat", () => ({ color: "#dd8b73" }));
+    const SKIN = lam("sSkin", () => ({ color: "#f4d9a3" }));
+    const BONE = lam("sBone", () => ({ color: "#f2e6cc" }));
+    const BASIN = lam("sBasin", () => ({ color: "#cfe0e6", side: THREE.DoubleSide }));
+    // the basin is open, so a tipped one reads as a tipped basin instead of a pale disc
+    const basin = new THREE.Group();
+    basin.position.set(0.44, 0.82, 0);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.25, 0.2, 18, 1, true), BASIN);
+    shell.position.y = 0.1; shell.castShadow = true; shell.receiveShadow = true; basin.add(shell);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.25, 18).rotateX(-Math.PI / 2), BASIN);
+    bottom.position.y = 0.004; bottom.castShadow = true; basin.add(bottom);
+    grp.add(basin);
+
+    // raw chicken: a flattened flesh blob with a short bone, five on the board and three in the basin
+    const STARTS: [number, number, number, number][] = [
+      [-0.64, 0.92, 0.0, 1.0], [-0.49, 0.925, 0.11, 0.94], [-0.34, 0.92, -0.09, 1.05], [-0.19, 0.925, 0.03, 0.92], [-0.57, 0.925, -0.13, 0.86],
+      [0.35, 0.96, -0.05, 0.9], [0.46, 0.97, 0.06, 1.0], [0.53, 0.96, -0.06, 0.85],
+    ];
+    const pieces: { g: THREE.Group; start: THREE.Vector3; vel: THREE.Vector3; spin: THREE.Vector3; land: number }[] = [];
+    STARTS.forEach(([px, py, pz, s], i) => {
+      const g = new THREE.Group();
+      g.position.set(px, py, pz); g.scale.setScalar(s * 1.12); g.rotation.y = (i % 3 - 1) * 0.4;
+      const flesh = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), MEAT);
+      flesh.scale.set(1.55, 0.8, 1.1); flesh.castShadow = true; flesh.receiveShadow = true; g.add(flesh);
+      // a paler patch of skin on top, so a piece reads as chicken instead of a pebble
+      const skin = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), SKIN);
+      skin.position.set(-0.014, 0.03, 0.005); skin.scale.set(1.5, 0.45, 1.15); skin.castShadow = true; g.add(skin);
+      const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.13, 6), BONE);
+      bone.position.set(0.085, 0.024, 0); bone.rotation.z = -Math.PI / 2; bone.castShadow = true; g.add(bone);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.021, 7, 6), BONE);
+      knob.position.set(0.148, 0.024, 0); knob.castShadow = true; g.add(knob);
+      grp.add(g);
+      const inBasin = i >= 5, dir = i % 2 ? 1 : -1;
+      const vel = new THREE.Vector3(
+        (inBasin ? 0.5 : 0.22) * dir + (i % 3) * 0.1,
+        (inBasin ? 1.9 : 1.45) + (i % 4) * 0.16,
+        (inBasin ? 1.2 : 0.75) + (i % 3) * 0.18,
+      );
+      const land = (vel.y + Math.sqrt(vel.y * vel.y + 19.6 * (py - 0.065))) / 9.8;
+      const spin = new THREE.Vector3(3 + (i % 3), 2 + (i % 4), 1.5 + (i % 5));
+      pieces.push({ g, start: g.position.clone(), vel, spin, land });
+    });
+    this.lapak = { grp, basin, pieces, knockAt: sp.knockAt ?? Infinity };
   }
 
   /** cone-ish mountain with an angular, cratered profile (unlit: it is a silhouette at 1.6 km) */
@@ -549,6 +629,31 @@ export class World {
       fused.push(e);
     }
     for (let i = fi; i < this.fxs.length; i++) this.fxs[i].mesh.visible = false;
+    // ---- the script's chicken stall: the basin tips, the pieces arc to the ground ----
+    if (this.lapak) {
+      const dt = t - this.lapak.knockAt;
+      if (dt > 0) {
+        // the table takes the hit first: a short damped rock that dies away while the basin is still falling
+        const G = this.lapak.grp, damp = Math.exp(-4.5 * dt);
+        G.rotation.z = 0.042 * Math.sin(dt * 38) * damp;
+        G.rotation.x = 0.018 * Math.sin(dt * 31 + 0.8) * damp;
+        const B = this.lapak.basin;
+        const tip = Math.min(1, dt / 0.32);
+        B.rotation.x = 1.35 * tip;
+        if (dt > 0.32) {
+          const d = dt - 0.32;
+          B.position.y = Math.max(0.1, 0.84 - 4.9 * d * d);
+          B.position.z = Math.min(0.62, 1.15 * d);
+        }
+        for (const p of this.lapak.pieces) {
+          const e = Math.min(dt, p.land);
+          const y = p.start.y + p.vel.y * e - 4.9 * e * e;
+          p.g.position.set(p.start.x + p.vel.x * e, Math.max(0.065, y), p.start.z + p.vel.z * e);
+          if (dt >= p.land) p.g.rotation.set(0, p.spin.y * p.land, 0);
+          else p.g.rotation.set(p.spin.x * dt, p.spin.y * dt, p.spin.z * dt);
+        }
+      }
+    }
     this.pool.flush();
     for (const a of used) a.bind();
     for (const e of fused) e.bind();

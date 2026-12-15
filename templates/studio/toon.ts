@@ -454,6 +454,12 @@ const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number 
 export type FrontOpts = {
   phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "fall"; look?: number; blink?: boolean | number; lift?: number;
   prop?: Prop; tilt?: number; headTilt?: number; wave?: number;
+  /** two-arm gestures the script can ask for: shock = hands up, guard = hands in front of the chest,
+   *  clasp = hands together at the waist, reach = both hands out in front, sweep = one arm across the tabletop,
+   *  scold = left hand on the hip + right arm up and pointing at the culprit */
+  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold";
+  /** 0..1 extension for `sweep`: 0 = arm at the side, 1 = hand on the goods */
+  reach?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
   light?: number; facing?: -1 | 0 | 1; seed?: number;
 };
@@ -464,7 +470,7 @@ const footStroke = (p: Pen, a: P2, b: P2, w: number, col: string) => {
 };
 
 export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
-  const { phase = 0, expr = "neutral", mode = "march", look = 0, blink = false, lift = 60, prop = null, tilt = 0, headTilt = 0, wave,
+  const { phase = 0, expr = "neutral", mode = "march", look = 0, blink = false, lift = 60, prop = null, tilt = 0, headTilt = 0, wave, pose, reach = 1,
     light = DEF_LIGHT, facing = 0, seed = 1 } = opts;
   const Bd = BUILD[o.build ?? "adult"], skin = o.skin ?? SKIN, two = Math.PI * 2, lid = lidOf(blink);
   const H = headBlob(seed, Bd.a, facing), W = 2 * H.a, HH = 2 * H.b, u = W / 100;
@@ -532,6 +538,45 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const arms: Arm[] = [];
   if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
   else if (mode === "fall") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.15 * T.a + 12 * u), sh(side)[1] - 0.25 * HH], [tcx + side * (1.3 * T.a + 24 * u), sh(side)[1] - 0.68 * HH]], front: false });
+  else if (pose === "shock") {
+    // both arms thrown up and out: the beat where something just went wrong
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (1.15 * T.a + 10 * u), S[1] - 0.28 * HH], [tcx + side * (1.3 * T.a + 20 * u), S[1] - 0.66 * HH]], front: false });
+    }
+  } else if (pose === "guard") {
+    // forearms up in front of the chest: scared, trying to make itself small
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (1.02 * T.a + 6 * u), S[1] + 0.34 * HH], [tcx + side * 0.34 * T.a, S[1] - 0.02 * HH]], front: true });
+    }
+  } else if (pose === "clasp") {
+    // hands together low in front: embarrassed / apologising
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (0.95 * T.a + 4 * u), S[1] + 0.5 * HH], [tcx + side * 0.12 * T.a, torsoBot - 0.12 * HH]], front: true });
+    }
+  } else if (pose === "reach") {
+    // both hands out and down over the goods: a child about to touch what it should not
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (1.1 * T.a + 8 * u), S[1] + 0.52 * HH], [tcx + side * 0.92 * T.a, torsoBot + 0.12 * HH]], front: true });
+    }
+  } else if (pose === "sweep") {
+    // one arm out and up, hand at basin height: the kid stretching across the stall he is about to wreck (a child's
+    // hand only reaches the goods on the counter by lifting above the shoulder, which is exactly the read we want)
+    const A0 = sh(-1), wg = wave ?? 0, rk = clamp(reach, 0, 1);
+    const hx = tcx + (-1.6 - 0.95 * rk) * T.a - 12 * u;
+    const hy = A0[1] + (0.12 - 0.97 * rk) * HH + 5 * u * wg;
+    arms.push({ pts: [A0, [tcx - 1.62 * T.a - 8 * u, A0[1] + (0.14 - 0.24 * rk) * HH], [hx, hy]], front: true });
+    arms.push({ pts: hang(1, 0), front: false });
+  } else if (pose === "scold") {
+    // left hand on the hip, right arm up and pointing at the culprit (wave is the jab offset)
+    const L = sh(-1);
+    arms.push({ pts: [L, [tcx - 1.18 * T.a - 8 * u, L[1] + 0.5 * HH], [tcx - 0.55 * T.a, torsoBot - 0.04 * HH]], front: true });
+    const S = sh(1), j = wave ?? 0;
+    arms.push({ pts: [S, [tcx + 1.72 * T.a + 12 * u, S[1] + 0.02 * HH], [tcx + 2.66 * T.a + 22 * u + 4 * u * j, chin - 0.02 * HH - 7 * u * j]], front: false });
+  }
   else {
     arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
     if (rifle) {

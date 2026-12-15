@@ -1,7 +1,7 @@
 // The studio timeline: a ScriptSpec + its LocationSpec + the cast, turned into three shots, a camera recipe per
 // location kind, and the blocking. Pure data in, pure functions out, so the dashboard can rebuild it on every keystroke
 // and the renderer can build the same thing from the JSON.
-import type { CastEntry, CharacterSpec, FilmProps, LocationSpec, V3 } from "./spec";
+import type { Action, CastEntry, CharacterSpec, FilmProps, LocationSpec, V3 } from "./spec";
 import type { LightKey } from "./grade";
 
 export const FPS = 30;
@@ -45,9 +45,44 @@ const lightOf = (loc: LocationSpec): LightKey => (loc.waktu === "pagi" ? "mornin
 /** how far a moving character travels along its facing axis */
 const WALK = 1.7;
 
+/** the action a cast member is playing at film time t (three shots, three slots) */
+export const actionsOf = (e: CastEntry): Action[] =>
+  e.actions && e.actions.length === 3 ? e.actions : [e.action, e.action, e.action];
+
+/** how far a cast entry walks/runs over its whole script, in metres — the same sum `entryAt` integrates, so the parser
+ *  can place someone by where they END UP rather than where they start (a culprit has to stop beside the stall) */
+export const walkSpan = (e: CastEntry): [number, number] => {
+  let dx = 0, dz = 0;
+  for (const a of e.actions ?? []) {
+    if (a !== "berjalan" && a !== "berlari") continue;
+    const travel = WALK * (a === "berlari" ? 1.25 : 1);
+    dx += e.facing * travel * 0.85;
+    dz += travel * 0.18;
+  }
+  return [dx, dz];
+};
+
+export const actionAt = (e: CastEntry, t: number, shotSec: number): Action => {
+  const i = Math.min(2, Math.max(0, Math.floor(t / Math.max(0.001, shotSec))));
+  return actionsOf(e)[i];
+};
+
 /** ground position of a cast member at time t (script `at` is where they start) */
-export const entryAt = (e: CastEntry, t: number, beats: Beat): Vec3 => {
+export const entryAt = (e: CastEntry, t: number, beats: Beat, shotSec = 0): Vec3 => {
   const [x, z] = e.at;
+  // a per-shot script walks or runs only during the shot that asks for it, so arrival and reaction can share a film
+  if (e.actions && e.actions.length === 3 && shotSec > 0) {
+    let dx = 0, dz = 0;
+    for (let s = 0; s < 3; s++) {
+      const a = e.actions[s];
+      if (a !== "berjalan" && a !== "berlari") continue;
+      const p = clamp01((t - s * shotSec) / Math.max(0.4, shotSec * 0.8));
+      const travel = p * WALK * (a === "berlari" ? 1.25 : 1);
+      dx += e.facing * travel * 0.85;
+      dz += travel * 0.18;
+    }
+    return [x + dx, 0, z + dz];
+  }
   if (e.action !== "berjalan" && e.action !== "berlari") return [x, 0, z];
   const run = e.action === "berlari";
   const travel = clamp01((t - 0.7) / Math.max(0.5, beats.act - 0.7)) * WALK * (run ? 1.25 : 1);
@@ -68,11 +103,13 @@ export const makeTimeline = (props: FilmProps): Timeline => {
   const cast: CastPlace[] = script.cast
     .map((e) => ({ e, ch: byId.get(e.characterId) }))
     .filter((x): x is { e: CastEntry; ch: CharacterSpec } => !!x.ch)
-    .map(({ e, ch }) => ({ ch, entry: e, from: [e.at[0], 0, e.at[1]] as Vec3, at: (t: number) => entryAt(e, t, beats) }));
+    .map(({ e, ch }) => ({ ch, entry: e, from: [e.at[0], 0, e.at[1]] as Vec3, at: (t: number) => entryAt(e, t, beats, shotLen / FPS) }));
 
   const startAnchors = cast.length ? cast.map((c) => c.from) : ([[0, 0, 0]] as Vec3[]);
   const anchor: Vec3 = [startAnchors.reduce((s, p) => s + p[0], 0) / startAnchors.length, 0, startAnchors.reduce((s, p) => s + p[2], 0) / startAnchors.length];
-  const lead = cast[0] ?? { ch: props.characters[0], entry: script.cast[0], from: anchor, at: () => anchor };
+  // the stall (and the close-up) belong to its vendor, wherever the vendor sits in the cast list
+  const vendorId = script.set?.find((s) => s.kind === "lapak-ayam")?.characterId;
+  const lead = cast.find((c) => c.ch.id === vendorId) ?? cast[0] ?? { ch: props.characters[0], entry: script.cast[0], from: anchor, at: () => anchor };
   const headAt = (t: number): Vec3 => { const p = lead.at(t); return [p[0], 1.15 * (lead.ch?.scale ?? 1), p[2]]; };
 
   // ---- camera recipes: framed on the cast, not on a fixed point ----
@@ -94,14 +131,16 @@ export const makeTimeline = (props: FilmProps): Timeline => {
 
   const wide: Cam = sawah
     ? { pos: [B1.cx + 2.2 + 0.2 * B1.w, 2.85, B1.cz + 11.6 + 0.3 * B1.d], look: [B1.cx + 0.15, 1.2, B1.cz - 2.6], fov: 38, roll: 0 }
-    // the market is a tighter place: the wide sits lower and closer to eye level, under the tarp line
-    : { pos: [B1.cx + 1.1 + 0.25 * B1.w, 2.38, B1.cz + 9.4 + 0.3 * B1.d], look: [B1.cx + 0.05, 1.6, B1.cz - 2.2], fov: 38, roll: 0 };
+    // the market is a tighter place: the wide sits lower and closer to eye level, under the tarp line. It also keeps
+    // its sideways offset small and solves its distance from the cast span, so a customer walking in at the left edge
+    // is inside the frame from the first frame instead of being sliced by it.
+    : { pos: [B1.cx + 0.55, 2.38, B1.cz + Math.max(9.4, fit(B1.w / 2 + 0.55, 38)) + 0.3 * B1.d], look: [B1.cx + 0.05, 1.6, B1.cz - 2.2], fov: 38, roll: 0 };
   const med: Cam = { pos: [B2.cx + 1.5, 1.34, B2.cz + Math.max(6.6, fit(B2.w / 2 + 1.05, 42))], look: [B2.cx, 1.32, B2.cz + 0.2], fov: 42, roll: 0 };
   const lead3 = lead.at((2 * shotLen) / FPS);
   const closeA: Cam = { pos: [lead3[0] + 0.5, 1.56, lead3[2] + 3.2], look: [lead3[0], 1.32, lead3[2]], fov: 34, roll: 0 };
   const craneB: Cam = sawah
     ? { pos: [B3.cx + 3.4, 4.7, B3.cz + 14.0], look: [B3.cx - 2.2, 6.4, B3.cz - 32.0], fov: 46, roll: 0 }
-    : { pos: [B3.cx + 2.8, 4.7, B3.cz + 12.2], look: [B3.cx - 0.2, 3.9, B3.cz - 12.0], fov: 46, roll: 0 };
+    : { pos: [B3.cx + 0.9, 4.1, B3.cz + 8.6], look: [B3.cx, 1.05, B3.cz - 0.5], fov: 47, roll: 0 };
 
   const S1 = (f: number) => dolly(wide.pos, wide.look, pushK(f, 0, 0.00035), { fov: wide.fov });
   const S2 = (f: number) => dolly(med.pos, med.look, pushK(f, shotLen, 0.0009), { fov: med.fov });

@@ -1,0 +1,59 @@
+{
+  "id": "lapak-ayam-bu-dwi",
+  "title": "Lapak Ayam Bu Dwi",
+  "prompt": "jadi ceritanya adalah bu dwi adalah penjual ayam mentah di pasar, kemudian datang pelanggan bu susi bersama anaknya joko menghampiri bu dwi untuk membeli ayam, tapi joko malah usil sehingga membuat barang jualan bu dwi berantakan dan membuat bu dwi marah",
+  "locationId": "pasar-pagi",
+  "cast": [
+    {
+      "characterId": "bu-dwi",
+      "action": "berdiri",
+      "actions": [
+        "berdiri",
+        "berdiri",
+        "marah"
+      ],
+      "at": [
+        0,
+        -0.45
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "bu-susi",
+      "action": "berjalan",
+      "actions": [
+        "berjalan",
+        "berdiri",
+        "malu"
+      ],
+      "at": [
+        -1.79,
+        0.94
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "joko",
+      "action": "berjalan",
+      "actions": [
+        "berjalan",
+        "usil",
+        "takut"
+      ],
+      "at": [
+        -0.4,
+        0.64
+      ],
+      "facing": 1
+    }
+  ],
+  "set": [
+    {
+      "kind": "lapak-ayam",
+      "characterId": "bu-dwi",
+      "knockAt": 6.9
+    }
+  ],
+  "seconds": 15,
+  "createdAt": "2026-12-15T15:35:36.883Z"
+}

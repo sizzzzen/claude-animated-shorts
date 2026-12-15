@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Player } from "@remotion/player";
 import { StudioFilm, studioFrames } from "../../templates/studio/StudioFilm";
 import { ACTIONS, now } from "../../templates/studio/spec";
-import type { Action, CastEntry, FilmProps, ScriptSpec } from "../../templates/studio/spec";
+import type { Action, CastEntry, FilmProps, ScriptSpec, SetPiece } from "../../templates/studio/spec";
 import { Field } from "./ui";
 import { idFor, parseScript } from "./parse";
 import type { FilmJob, Library } from "./api";
@@ -15,6 +15,12 @@ const filmFor = (script: ScriptSpec, lib: Library): FilmProps | null => {
   const characters = lib.characters.filter((c) => script.cast.some((e) => e.characterId === c.id));
   return { location, characters, script };
 };
+
+/** the three shots a character plays; old documents only name one action */
+const actsOf = (c: CastEntry): [Action, Action, Action] =>
+  c.actions && c.actions.length === 3
+    ? [c.actions[0], c.actions[1], c.actions[2]]
+    : [c.action, c.action, c.action];
 
 export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = ({ lib, reload }) => {
   const [draftState, setDraftState] = useState<ScriptSpec | null>(keep.naskah);
@@ -59,6 +65,22 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
     setMsg(""); setErr("");
     setDraft((d) => (d ? { ...d, cast: d.cast.map((c, j) => (j === i ? { ...c, ...patch } : c)) } : d));
   };
+  const setAct = (i: number, shot: number, a: Action) => {
+    const c = draft?.cast[i];
+    if (!c) return;
+    const acts = actsOf(c);
+    acts[shot] = a;
+    setCast(i, { actions: acts, action: shot === 0 ? a : c.action });
+  };
+  const lapak = draft?.set?.find((s) => s.kind === "lapak-ayam");
+  const setLapak = (on: boolean) => {
+    if (!draft) return;
+    const rest = (draft.set ?? []).filter((s) => s.kind !== "lapak-ayam");
+    const knockAt = Math.round((draft.seconds / 3 + 1.9) * 10) / 10;
+    set({ set: on ? [...rest, { kind: "lapak-ayam", characterId: draft.cast[0]?.characterId, knockAt }] : rest });
+  };
+  const patchLapak = (p: Partial<SetPiece>) =>
+    set({ set: (draft?.set ?? []).map((s) => (s.kind === "lapak-ayam" ? { ...s, ...p } : s)) });
   const addCast = () => {
     const used = new Set(draft?.cast.map((c) => c.characterId));
     const next = lib.characters.find((c) => !used.has(c.id)) ?? lib.characters[0];
@@ -144,7 +166,8 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <button className="btn ghost" onClick={refresh} disabled={!draft}>Pratinjau</button>
             </div>
             <p className="note" style={{ margin: "8px 0 0" }}>
-              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri), lokasi, dan durasi.
+              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri, marah, kaget, takut, usil, malu),
+              lokasi, durasi, dan lapak ayam. Urutan kejadian (datang → usil → marah) dipetakan ke tiga shot.
             </p>
             {!!missing.length && <div className="warn" style={{ marginTop: 10 }}><b>Perlu dilengkapi:</b> {missing.join(" · ")}</div>}
           </div>
@@ -182,7 +205,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                   </select>
                 </Field>
               </div>
-              <p className="note" style={{ margin: "8px 0 0" }}>Tiga shot berbagi durasi: wide → medium → close yang berubah jadi crane.</p>
+              <p className="note" style={{ margin: "8px 0 0" }}>Tiga shot berbagi durasi: wide → medium → close yang berubah jadi crane. Tiap pemain bisa memainkan aksi berbeda di tiap shot.</p>
 
               <div className="hr" />
               <div className="row" style={{ marginBottom: 8 }}>
@@ -194,21 +217,28 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <div className="cast">
                 {draft.cast.map((c, i) => (
                   <div className="castrow" key={`${c.characterId}-${i}`}>
-                    <select value={c.characterId} onChange={(e) => setCast(i, { characterId: e.target.value })}>
-                      {lib.characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-                    </select>
-                    <select value={c.action} onChange={(e) => setCast(i, { action: e.target.value as Action })}>
-                      {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-                    </select>
-                    <input className="x" type="number" step={0.1} value={c.at[0]} title="posisi x (meter)" placeholder="x"
-                      onChange={(e) => setCast(i, { at: [Number(e.target.value), c.at[1]] })} />
-                    <input className="x" type="number" step={0.1} value={c.at[1]} title="posisi z (meter)" placeholder="z"
-                      onChange={(e) => setCast(i, { at: [c.at[0], Number(e.target.value)] })} />
-                    <select value={c.facing} title="arah hadap" onChange={(e) => setCast(i, { facing: Number(e.target.value) as 1 | -1 })}>
-                      <option value={1}>kanan</option>
-                      <option value={-1}>kiri</option>
-                    </select>
-                    <button className="btn rm danger" onClick={() => dropCast(i)} title="hapus pemain">×</button>
+                    <div className="castline">
+                      <select value={c.characterId} onChange={(e) => setCast(i, { characterId: e.target.value })}>
+                        {lib.characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+                      </select>
+                      <input className="x" type="number" step={0.1} value={c.at[0]} title="posisi x (meter)" placeholder="x"
+                        onChange={(e) => setCast(i, { at: [Number(e.target.value), c.at[1]] })} />
+                      <input className="x" type="number" step={0.1} value={c.at[1]} title="posisi z (meter)" placeholder="z"
+                        onChange={(e) => setCast(i, { at: [c.at[0], Number(e.target.value)] })} />
+                      <select value={c.facing} title="arah hadap" onChange={(e) => setCast(i, { facing: Number(e.target.value) as 1 | -1 })}>
+                        <option value={1}>kanan</option>
+                        <option value={-1}>kiri</option>
+                      </select>
+                      <button className="btn rm danger" onClick={() => dropCast(i)} title="hapus pemain">×</button>
+                    </div>
+                    <div className="castacts">
+                      <span className="lbl">Aksi shot</span>
+                      {[0, 1, 2].map((s) => (
+                        <select key={s} value={actsOf(c)[s]} title={`shot ${s + 1}`} onChange={(e) => setAct(i, s, e.target.value as Action)}>
+                          {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                        </select>
+                      ))}
+                    </div>
                   </div>
                 ))}
                 {!draft.cast.length && <div className="note">Belum ada pemain — set kosong tanpa orang.</div>}
@@ -216,6 +246,40 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <div className="note" style={{ marginTop: 8 }}>
                 x, z adalah titik pijak di set (meter). Kamera mengikuti sebaran pemain, jadi jarak antar pemain menentukan framing.
               </div>
+
+              <div className="hr" />
+              <div className="row wrap">
+                <label className="chip" style={{ cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!lapak} onChange={(e) => setLapak(e.target.checked)} />
+                  lapak ayam
+                </label>
+                {lapak && (
+                  <>
+                    <select value={lapak.characterId ?? ""} title="penjual di belakang lapak"
+                      onChange={(e) => patchLapak({ characterId: e.target.value || undefined })}>
+                      <option value="">di depan pemain pertama</option>
+                      {draft.cast.map((c) => (
+                        <option key={c.characterId} value={c.characterId}>{castName(c.characterId)}</option>
+                      ))}
+                    </select>
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={lapak.knockAt !== undefined}
+                        onChange={(e) => patchLapak({ knockAt: e.target.checked ? Math.round((draft.seconds / 3 + 1.9) * 10) / 10 : undefined })} />
+                      barang berantakan
+                    </label>
+                    {lapak.knockAt !== undefined && (
+                      <label className="chip">
+                        pada <input type="number" step={0.1} style={{ width: 64 }} value={lapak.knockAt}
+                          onChange={(e) => patchLapak({ knockAt: Number(e.target.value) })} /> detik
+                      </label>
+                    )}
+                  </>
+                )}
+              </div>
+              <p className="note" style={{ marginBottom: 0 }}>
+                Lapak berdiri di tempat penjual saat adegan berlangsung. "Barang berantakan" menumpahkan isi baskom pada
+                detik itu (bawaan: 1,9 detik setelah shot kedua mulai, jadi semua orang sempat kaget).
+              </p>
 
               <div className="hr" />
               <div className="row wrap">
@@ -293,7 +357,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <span>{film?.location.name}</span>
             </div>
             <p className="note" style={{ marginBottom: 0 }}>
-              {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${c.action}`).join("  /  ") : "tanpa pemain"}
+              {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${actsOf(c).join(" → ")}`).join("  /  ") : "tanpa pemain"}
             </p>
           </div>
         </div>

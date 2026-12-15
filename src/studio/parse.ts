@@ -6,9 +6,10 @@ import {
   COLORS, ROLE_PRESETS, SKINS, SKIN_LABEL, defaultFlags, defaultWaktu, newId,
 } from "../../templates/studio/spec";
 import type {
-  Action, Build, CastEntry, CharacterSpec, LocKind, LocationFlags, LocationSpec, ScriptSpec, Waktu,
+  Action, Build, CastEntry, CharacterSpec, LocKind, LocationFlags, LocationSpec, ScriptSpec, SetPiece, Waktu,
 } from "../../templates/studio/spec";
 import type { Outfit } from "../../templates/studio/toon";
+import { walkSpan } from "../../templates/studio/story";
 
 // ---------------- shared ----------------
 const hash = (s: string) => {
@@ -305,10 +306,38 @@ export const ACT_WORDS: [RegExp, Action][] = [
   [/\b(melambai|lambai|menyapa)\b/, "melambai"],
   [/\b(tertawa|ketawa|ngakak|tersenyum)\b/, "tertawa"],
   [/\b(menunjuk|tunjuk|menunjuk ke)\b/, "menunjuk"],
+  [/\b(marah|kesal|geram|mengomel|memarahi|memaki)\b/, "marah"],
+  [/\b(kaget|terkejut)\b/, "kaget"],
+  [/\b(malu|tersipu)\b/, "malu"],
+  [/\b(takut|bersembunyi|ngumpet)\b/, "takut"],
+  [/\b(usil|jahil|iseng|mengganggu)\b/, "usil"],
   [/\b(berlari|lari|berkejar)\b/, "berlari"],
-  [/\b(berjalan|jalan|melangkah|menghampiri)\b/, "berjalan"],
+  [/\b(berjalan|jalan|melangkah|menghampiri|mendekat|datang)\b/, "berjalan"],
   [/\b(berdiri|menunggu|berhenti|diam)\b/, "berdiri"],
 ];
+
+/** the three story beats a prompt can describe: arrival, mischief, anger. Simple portraits stay in beat 0. */
+const ARRIVAL_RE = /\b(berlari|lari|berkejar|berjalan|jalan|melangkah|menghampiri|mendekat|datang)\b/;
+const MESS_RE = /\b(usil|jahil|iseng|mengganggu|berantakan|menjatuhkan|menumpahkan|merusak|mengacak)\b/;
+const ANGER_RE = /\b(marah|kesal|geram|mengomel|memarahi|memaki)\b/;
+const beatOf = (c: string) => (ANGER_RE.test(c) ? 2 : MESS_RE.test(c) ? 1 : ARRIVAL_RE.test(c) ? 0 : 0);
+
+/** the action a clause gives a character: the first verb that follows the name (so an object named later gets no action) */
+const ownAction = (ch: CharacterSpec, raw: string): Action | null => {
+  const c = norm(raw);
+  const first = ch.name.toLowerCase().split(/\s+/).slice(-1)[0];
+  const full = c.indexOf(` ${ch.name.toLowerCase()} `);
+  const at = full >= 0 ? full : c.indexOf(` ${first} `);
+  if (at < 0) return null;
+  const verbs: { a: Action; i: number }[] = [];
+  for (const [re, a] of ACT_WORDS) {
+    const g = new RegExp(re.source, "g");
+    let m: RegExpExecArray | null;
+    while ((m = g.exec(c))) { verbs.push({ a, i: m.index }); if (m.index === g.lastIndex) g.lastIndex++; }
+  }
+  verbs.sort((x, y) => x.i - y.i);
+  return verbs.find((v) => v.i > at)?.a ?? null;
+};
 
 const SLOTS: [number, number][] = [[-1.2, 1.4], [1.3, 1.1], [-0.3, 2.0], [2.3, 1.6], [-2.5, 1.7]];
 
@@ -336,27 +365,94 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
     .sort((a, b) => b.n - a.n)
     .map((x) => x.ch);
 
+  const det = p.match(/\b(1[0-9]|20|9)\s*(?:detik|dtk)\b/);
+  const seconds = ([12, 15, 18] as const).reduce((best, s) =>
+    det && Math.abs(s - Number(det[1])) < Math.abs(best - Number(det[1])) ? s : best, 15 as 12 | 15 | 18);
+
+  const cl = clauses(prompt);
+  const mess = MESS_RE.test(p), anger = ANGER_RE.test(p);
   const cast: CastEntry[] = [];
+  const explicit: boolean[][] = [];
   const used = new Set<string>();
   for (const ch of found) {
     if (used.has(ch.id)) continue;
     used.add(ch.id);
-    // the action is the one named in a clause that mentions this character
-    const first = ch.name.toLowerCase().split(/\s+/).slice(-1)[0];
-    const own = clauses(prompt).filter((c) => {
-      const q = norm(c);
-      return q.includes(` ${ch.name.toLowerCase()} `) || q.includes(` ${first} `);
-    }).join(" ");
-    const action = ACT_WORDS.find(([re]) => re.test(norm(own)))?.[1] ?? "berdiri";
+    // read the character's own clauses in story order: arrival -> mischief -> anger
+    const acts: (Action | null)[] = [null, null, null];
+    const exp = [false, false, false];
+    for (const raw of cl) {
+      const a = ownAction(ch, raw);
+      if (!a) continue;
+      const b = beatOf(norm(raw));
+      if (!acts[b]) { acts[b] = a; exp[b] = true; }
+    }
+    // gaps: stand until the first scripted beat, and after a walk the character has arrived and stops
+    let last: Action = "berdiri";
+    for (let s = 0; s < 3; s++) {
+      if (acts[s]) last = acts[s]!;
+      else acts[s] = last === "berjalan" || last === "berlari" ? "berdiri" : last;
+      last = acts[s]!;
+    }
     const i = cast.length;
     const [x, z] = SLOTS[i % SLOTS.length];
-    cast.push({ characterId: ch.id, action, at: [x, z], facing: x < 0 ? 1 : -1 });
+    cast.push({ characterId: ch.id, action: acts[0]!, actions: acts as Action[], at: [x, z], facing: x < 0 ? 1 : -1 });
+    explicit.push(exp);
   }
-  if (!cast.length) missing.push("sebut nama karakter (contoh: \"Pak Budi melambai\")");
+  // a chicken stall, placed in front of the character the prompt calls the seller
+  const vendor = cast.find((c) => {
+    const ch = characters.find((x) => x.id === c.characterId);
+    if (!ch) return false;
+    const names = [ch.name.toLowerCase(), ch.name.toLowerCase().split(/\s+/).slice(-1)[0]];
+    return cl.some((raw) => {
+      const q = norm(raw);
+      const at = Math.min(...names.map((n) => q.indexOf(` ${n} `)).filter((i) => i >= 0));
+      const m = q.match(/\b(penjual|pedagang|dagang|jual|lapak|bakul)\b/);
+      return Number.isFinite(at) && m?.index !== undefined && at < m.index;
+    });
+  });
+  const sellsChicken = has(p, /\bayam\b/) && (location?.kind === "pasar" || has(p, /\b(penjual|pedagang|dagang|jual|lapak|bakul)\b/));
+  const set: SetPiece[] | undefined = sellsChicken
+    ? [{ kind: "lapak-ayam", characterId: vendor?.characterId ?? cast[0]?.characterId, knockAt: mess ? Math.round((seconds / 3 + 1.9) * 10) / 10 : undefined }]
+    : undefined;
+  const knockAt = set?.[0]?.knockAt;
 
-  const det = p.match(/\b(1[0-9]|20|9)\s*(?:detik|dtk)\b/);
-  const seconds = ([12, 15, 18] as const).reduce((best, s) =>
-    det && Math.abs(s - Number(det[1])) < Math.abs(best - Number(det[1])) ? s : best, 15 as 12 | 15 | 18);
+  // a stall story needs its own blocking: the seller ends up behind the counter, the culprit stops in reach of the
+  // basin, and the rest of the family waits on the customer side. Generic stage slots would leave the basin two metres
+  // outside the culprit's arm, so the "knock" would have no visible cause.
+  if (set?.[0]) {
+    const sp = set[0];
+    const vendorEntry = cast.find((c) => c.characterId === sp.characterId) ?? cast[0];
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    if (vendorEntry) {
+      vendorEntry.facing = 1;
+      const [vdx, vdz] = walkSpan(vendorEntry);
+      vendorEntry.at = [r2(-vdx), r2(-0.45 - vdz)];
+    }
+    const culprit = cast.find((c) => c !== vendorEntry && c.actions?.[1] === "usil");
+    if (culprit) {
+      culprit.facing = 1;
+      const [dx, dz] = walkSpan(culprit);
+      culprit.at = [r2(1.04 - dx), r2(0.95 - dz)];
+    }
+    let k = 0;
+    for (const c of cast) {
+      if (c === vendorEntry || c === culprit) continue;
+      c.facing = 1;
+      const [dx, dz] = walkSpan(c);
+      c.at = [r2(-0.35 - 0.9 * k - dx), r2(1.25 + 0.15 * k - dz)];
+      k++;
+    }
+  }
+
+  // reactions the sentence implies: the stallholder stares when the goods go over, the culprit cowers, the parent is
+  // embarrassed. With a stall that really gets knocked over the engine plays the gasp itself, so the witnesses stay
+  // neutral until the impact instead of reacting two seconds early.
+  if (mess && knockAt === undefined) cast.forEach((c, i) => { if (!explicit[i][1]) c.actions![1] = "kaget"; });
+  if (anger) cast.forEach((c, i) => {
+    if (explicit[i][2]) return;
+    c.actions![2] = c.actions![1] === "usil" ? "takut" : "malu";
+  });
+  if (!cast.length) missing.push("sebut nama karakter (contoh: \"Pak Budi melambai\")");
 
   const names = cast.length ? cast.map((c) => characters.find((x) => x.id === c.characterId)?.name ?? "") : ["Warga"];
   const title = prompt.match(/\b(?:berjudul|judulnya)\s+"?([^",.]+)"?/)?.[1]?.trim()
@@ -369,6 +465,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
       prompt,
       locationId: location?.id ?? "",
       cast,
+      ...(set ? { set } : {}),
       seconds,
       createdAt: "",
     },
