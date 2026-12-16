@@ -9,7 +9,11 @@ export type Library = {
 };
 export type DocOf = { characters: CharacterSpec; locations: LocationSpec; scripts: ScriptSpec };
 
-export type FilmJob = { propsFile: string; outFile: string; frames: number; command: string; audio?: string | null; scoreError?: string };
+export type FilmJob = {
+  propsFile: string; outFile: string; frames: number; command: string; audio?: string | null; scoreError?: string;
+  /** the script as re-read after the score run (dialog lines carry their measured `dur`) */
+  script?: ScriptSpec;
+};
 
 const call = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, init);

@@ -107,7 +107,12 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
   };
   const patchLine = (i: number, p: Partial<DialogLine>) => {
     setMsg(""); setErr("");
-    putDialog(dialog.map((l, j) => (j === i ? { ...l, ...p } : l)));
+    putDialog(dialog.map((l, j) => {
+      if (j !== i) return l;
+      const next = { ...l, ...p };
+      if ("text" in p) delete next.dur;      // edited text invalidates the measured caption length until re-score
+      return next;
+    }));
   };
   const dropLine = (i: number) => { setMsg(""); setErr(""); putDialog(dialog.filter((_, j) => j !== i)); };
   const addCast = () => {
@@ -150,6 +155,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
           at: Math.round(Math.max(0, Math.min(draft.seconds - 0.1, Number.isFinite(l.at) ? l.at : 0)) * 100) / 100,
           text: l.text.trim(),
           tone: l.tone ?? "biasa",
+          ...(typeof l.tempo === "number" && l.tempo !== 1 ? { tempo: l.tempo } : {}),
         }))
         .sort((a, b) => a.at - b.at);
       const doc: ScriptSpec = {
@@ -165,7 +171,12 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
       setShown(filmFor(doc, lib, null));
       const j = await prepareFilm(doc.id);
       setJob(j);
-      setShown(filmFor(doc, lib, j.audio ?? null));
+      // the score run writes each spoken line's measured length back into the script JSON: pick it up so the
+      // preview's captions follow the real voices right away
+      const scored = j.script ?? doc;
+      setDraft((d) => (d && d.id === doc.id ? { ...d, dialog: scored.dialog } : d));
+      setShown(filmFor(scored, lib, j.audio ?? null));
+      await reload();
       setMsg(`Tersimpan: public/library/scripts/${doc.id}.json`);
       setMissing([]);
     } catch (e) { setErr(String(e instanceof Error ? e.message : e)); }
@@ -385,12 +396,14 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 <div className="note">Belum ada dialog — film hanya berisi skor + SFX.</div>
               )}
               <p className="note" style={{ marginBottom: 0 }}>
-                Tiap baris disulihkan jadi suara oleh <code>templates/audio/studio_score.py</code> memakai edge-tts (suara
-                Indonesia Gadis & Ardi; sekali <code>pip install edge-tts</code>, lalu tiap frasa di-cache di
-                <code>public/library/audio/voice/</code>). Setiap karakter punya timbre sendiri — Bu Dwi lebih rendah dan
-                hangat, Bu Susi lebih tinggi dan terang, Joko suara anak yang cepat — dan kalimat dipecah jadi frasa pendek
-                dengan jeda serta aksen per tanda baca, bukan dibaca seperti narator. Musik mengecil otomatis saat dialog, dan
-                kalimat tampil sebagai teks di bawah gambar. Geser kolom detik untuk mengatur jeda.
+                Tiap baris disulihkan jadi suara oleh <code>templates/audio/studio_score.py</code>. Kalau{" "}
+                <code>GEMINI_API_KEY</code> ada di <code>.env.local</code>, dipakai Google Gemini TTS: tiap karakter punya
+                suara Indonesia sendiri (Bu Dwi hangat, Bu Susi muda dan cerah, Joko anak nakal hasil voice design) plus
+                arahan gaya bicara sesuai tone. Tanpa kunci itu — atau dengan <code>STUDIO_TTS=edge</code> — otomatis jatuh
+                ke edge-tts. Hasil sintesis di-cache di <code>public/library/audio/voice/</code>. Musik mengecil otomatis
+                saat dialog, dan tiap kalimat tampil sebagai teks di bawah gambar selama suaranya berbunyi; setelah
+                "Simpan & siapkan render" panjang tiap baris diukur dan captions mengikuti suara aslinya. Geser kolom detik
+                untuk mengatur jeda.
               </p>
 
               <div className="hr" />
@@ -419,7 +432,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               ) : job.audio ? (
                 <p className="note" style={{ marginBottom: 0 }}>
                   Audio: public/{job.audio} — skor komedi + SFX disintesis offline dari naskah ini, ditambah dialog bersuara
-                  (edge-tts) dan teks di layar; semuanya tertanam di MP4. Perintah di atas menjalankan
+                  (Gemini TTS / edge-tts) dan teks di layar; semuanya tertanam di MP4. Perintah di atas menjalankan
                   <code>templates/audio/studio_score.py</code> lebih dulu.
                 </p>
               ) : (

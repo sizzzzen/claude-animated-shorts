@@ -113,7 +113,10 @@ const studioLibrary = () => ({
             const characters = readKind<CharacterSpec>("characters").filter((c) => script.cast.some((e) => e.characterId === c.id));
             // synthesize the comedy score next to the payload so the preview player has sound too
             const { audio, error: scoreError } = scoreAudio(script.id);
-            const props: FilmProps = { script, location, characters, ...(audio ? { audio } : {}) };
+            // re-read after scoring: studio_score.py stores dialog[].dur (measured line lengths) in the script file, so
+            // both the payload and the dashboard preview pick up caption timings that match the synthesized voices
+            const scored = readKind<ScriptSpec>("scripts").find((s) => s.id === id) ?? script;
+            const props: FilmProps = { script: scored, location, characters, ...(audio ? { audio } : {}) };
             fs.mkdirSync(path.join(LIB, "films"), { recursive: true });
             fs.writeFileSync(path.join(LIB, "films", `${script.id}.json`), `${JSON.stringify(props, null, 2)}\n`);
             return send(res, 200, {
@@ -122,6 +125,7 @@ const studioLibrary = () => ({
               frames: Math.round(script.seconds * 30),
               audio: audio ?? null,
               scoreError: scoreError || undefined,
+              script: scored,
               command: filmCommand(script.id),
             });
           }

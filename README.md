@@ -23,7 +23,7 @@ Proven on **The Bridge That Fell for a Song**, a 67.5 s short about the 1831 Bro
 | `templates/bridge/` | Full reusable source of the bridge short: world, characters, ink, lens blur, grade, story/camera |
 | `templates/whistle/` | Worked example of a **new** story pack ("The First Whistle", 11 s): own `story.ts` + `cast.ts`, shared engine |
 | `templates/kampung/` | Second worked pack ("Layang-layang di Sawah", 15 s): full Javanese rice-field world in `world.ts`, two-character blocking, hard cuts + crane reveal |
-| `templates/audio/` | Procedural Python audio synthesis (`numpy` + `scipy`): SFX, march music, ducked mastering (`mix.py`); studio films add Indonesian TTS dialogue via optional `edge-tts` |
+| `templates/audio/` | Procedural Python audio synthesis (`numpy` + `scipy`): SFX, march music, ducked mastering (`mix.py`); studio films add Indonesian TTS dialogue via Google Gemini TTS (default when `GEMINI_API_KEY` is set) with optional `edge-tts` fallback |
 | `templates/scripts/` | Local rendering & QA utilities (`bridge-stills.mjs`, `bridge_shots.py`, `bridge_merge.py`, `sbs_sheet.py`, `short_qa.py`) |
 | `references/STYLE_BIBLE.md` | Narrative & visual formula measured across 20 reference shorts (study reference) |
 | `references/reports/` | Seven measured reports: motion, depth, textures, characters, lighting, outlines, grade |
@@ -64,16 +64,23 @@ npm run render:kampung # out/bridge/kampung_full.mp4 (1080x1920, 450 f)
 ```
 
 Studio Kampung (dashboard `npm run dev` → *Karakter / Lokasi / Naskah*) renders scored films with auto-captioned
-comedy dialogue and a distinct voice/timbre per character (Bu Dwi, Bu Susi and Joko each get their own actor chain):
+comedy dialogue and a distinct Indonesian voice per character (Bu Dwi, Bu Susi and Joko each have their own voice and
+tone direction):
 
 ```bash
-pip install edge-tts      # optional: Indonesian TTS voices, cached under public/library/audio/voice/
+# optional: natural Gemini TTS voices (free tier) — copy .env.example to .env.local and set GEMINI_API_KEY
+pip install edge-tts      # optional fallback without a key: Edge neural voices, cached under public/library/audio/voice/
 npm run score:studio -- lapak-ayam-bu-dwi   # score + SFX + dialogue → public/library/audio/<id>.wav
 npm run render:studio -- lapak-ayam-bu-dwi  # out/naskah/lapak-ayam-bu-dwi.mp4 (add --no-voice to skip TTS)
 ```
 
-Without `edge-tts` (or offline before a line is cached) the dialogue is skipped with a warning and the score still
-renders. See `docs/NEW_STORY.md` §9 for voice casting, ducking and caption rules.
+With `GEMINI_API_KEY` set, dialogue uses Gemini TTS (`STUDIO_TTS=auto`, the default, or `gemini`); without it, or with
+`STUDIO_TTS=edge`, it falls back to `edge-tts`. `.env.example` lists the knobs (`GEMINI_TTS_MODEL`, e.g.
+`gemini-3.8-flash-lite-tts` for its separate free quota, `GEMINI_VOICE_<ACTOR>`, pacing). Each synthesized line is
+cached under `public/library/audio/voice/` (git-ignored), and the scorer stores the measured length in `dialog[].dur`
+so captions follow the voice. If no provider can synthesize a line (missing key/package or offline on a cache miss) it
+is skipped with a warning and the score still renders. See `docs/NEW_STORY.md` §9 for voice casting, tone styles,
+ducking and caption rules.
 
 `docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
 

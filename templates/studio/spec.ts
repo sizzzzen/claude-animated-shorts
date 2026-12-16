@@ -98,7 +98,7 @@ export type ScriptSpec = {
    *  The comedy "plot twist" lives here — the angry vendor suddenly starts offering a discount. */
   twist?: Twist;
   /** spoken lines: synthesized to a voice track by templates/audio/studio_score.py and shown as captions in StudioFilm.
-   *  `tone` nudges the delivery (rate/pitch): jual = salesy, kesal = scolding, usil = cheeky, takut, kaget, biasa. */
+   *  `tone` picks the delivery style: jual = salesy, kesal = scolding, usil = cheeky, takut, kaget, biasa. */
   dialog?: DialogLine[];
   /** film length; three shots share it evenly */
   seconds: 12 | 15 | 18;
@@ -120,6 +120,10 @@ export type DialogLine = {
   at: number;
   text: string;
   tone?: DialogTone;
+  /** optional per-line pacing multiplier (default 1.0; atempo keeps pitch and timbre, only the speed changes) */
+  tempo?: number;
+  /** measured spoken length in seconds, written back by studio_score.py after synthesis; captions follow it */
+  dur?: number;
 };
 
 export const TONES: { id: DialogTone; label: string }[] = [

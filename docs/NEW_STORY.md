@@ -245,12 +245,14 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   basin (using the same walk arithmetic the renderer integrates), and the rest of the family waits on the customer side.
   The lapak's `characterId` is also the film's lead, so the close-up belongs to the seller even if they are not first
   in the cast list. A discount phrase also becomes the script's `twist` (see above).
-- **Funny dialogue, automatically.** `parseScript` also writes an editable `dialog: [{ characterId, at, text, tone }]`
-  list. A 15 s chicken-stall script with a twist gets a seven-line comedy exchange anchored to the knock (`knockAt`) and
-  the twist (`twist.at`): the vendor's sales pitch, the mother's order + warning, the child's cheeky reach ("Cuma
-  lihat… wah, gede banget!"), the vendor scolding, the child blaming the basin, the discounted offer, and the mother's
-  stunned "Dua kilo!". Other scripts get one or two light entrance lines. Tones are
-  `biasa | jual | kesal | usil | takut | kaget`.
+- **Funny dialogue, automatically.** `parseScript` also writes an editable
+  `dialog: [{ characterId, at, text, tone, tempo?, dur? }]` list (`tempo` is an optional pacing multiplier; `dur` is
+  added by the score run). A 15 s chicken-stall script with a twist gets a seven-line comedy exchange anchored to the
+  knock (`knockAt`) and the twist (`twist.at`): the vendor's sales pitch, the mother's order + warning, the child's
+  cheeky reach ("Cuma lihat… wah, gede banget!"), the vendor scolding, the child blaming the basin, the discounted
+  offer, and the mother's stunned "Dua kilo!". Offsets are tuned to the measured Gemini line lengths, with `tempo`
+  1.05/1.21 on the three fast lines so they clear the knock/twist/button beats. Other scripts get one or two light
+  entrance lines. Tones are `biasa | jual | kesal | usil | takut | kaget`.
 - **The score** (`templates/audio/studio_score.py <id>`): a bouncy 120 bpm C-major comedy cue synthesized offline from
   the same DSP/instrument/SFX modules as the packs (nothing sampled, nothing downloaded). It reads the script JSON and
   follows the beats: cheerful oom-pah (tuba, pizzicato "pah" chords, vibes+glock tune, brush/snare, walking footsteps)
@@ -261,27 +263,44 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   final button 0.72 s before the end. Market breeze and birds sit underneath. Scripts without a stall or twist still
   get the theme and the button. Mastered with the house limiter to −15.0 LUFS integrated / −1.2 dBTP, exact length
   `seconds * 48000` samples; writes `public/library/audio/<id>.wav` and `out/naskah/<id>-score.wav`.
-- **Spoken dialogue + captions.** When the script has `dialog` lines, the same script voices them with Microsoft Edge's
-  neural Indonesian voices through `edge-tts` (`pip install edge-tts`; only `id-ID-GadisNeural` and `id-ID-ArdiNeural`
-  exist). Because two base voices must cover the whole cast, each character gets an **actor chain**, not just a higher
-  pitch: TTS rate/pitch, a resample formant shift (different body size), chest/head EQ shelves, presence peak, a touch
-  of saturation, a gain offset, a pan slot and its own phrase-gap length. The current cast is deliberately far apart:
-  Bu Dwi (Gadis, lower and chestier, centre), Bu Susi (Gadis, higher and brighter, left), Joko (Ardi, pitched to a
-  child, formants shifted +4 semitones, fast and bright, right). Tones add another layer: `jual` brighter and faster,
-  `kesal` lower and harder, `usil` cheeky, `takut` faster/higher, `kaget` high. Lines are split into acted phrases at
-  `!`, `?`, `.` and `…`; each phrase is synthesized separately with its own punctuation accent, chunk level and a
-  breath-sized gap, and punchlines get an extra beat. That is what stops the read sounding like one continuous
-  narrator. A character document can override any part of its profile, e.g. `"voice": {"pitch": -34, "rate": 56,
-  "shift": -0.8, "gap": 0.07}`. Each phrase is cached by hash of voice+rate+pitch+text under
-  `public/library/audio/voice/` (git-ignored), trimmed of TTS silence, concatenated with the gaps, then shaped and
-  panned by cast order (index 0 centre, 1 left, 2 right). The music bed sidechain-ducks about 6 dB under each line
-  (attack 40 ms, release 110 ms), the voice bus sits about 6 dB over the ducked bed, and the whole mix is remastered
-  to -15.0 LUFS / -1.2 dBTP. If `edge-tts` is missing or offline on a cache miss, the affected lines are skipped with a
-  warning and the score still renders; `--no-voice` (also on `render:studio`) forces that path. In the picture,
-  `StudioFilm` draws the active line as a cream comic bubble with the speaker's name pill, popping in at the bottom of
-  the frame; its duration is estimated from the text and the tone's speaking speed (`0.2 + length / chars-per-second`,
-  from 11.5 for `biasa` up to 32 for `usil`; capped by the next line and the film end) so the script JSON never stores
-  timing that the re-render would not update, and the bubble gives way cleanly before the next speaker.
+- **Spoken dialogue + captions.** When the script has `dialog` lines, the same script voices them. With
+  `GEMINI_API_KEY` set (put it in `.env.local`, which is git-ignored; see `.env.example`) it uses **Google Gemini TTS**
+  through the REST `generateContent` endpoint with a `speech_metadata.style` direction per line — one whole-line
+  synthesis, so Gemini's own intonation and acting survive. Every cast role maps to its own Indonesian voice in
+  `VOICE_ACTORS[...]["gemini"]`: Bu Dwi `id-id-podcaster-2`, Bu Susi `id-id-storyteller-1`, Joko `voice_txizqu7q7dyx`
+  via `GEMINI_VOICE_ANAK` (a Voice-design id of this project; falls back to `id-id-assistant-1`), pemudi
+  `id-id-storyteller-1`, nenek/wanita `id-id-tutor-1`, bapak `id-id-podcaster-1`, kakek `id-id-podcaster-3`, pria
+  `id-id-assistant-1`. Only a light EQ is applied (no pitch/formant shift or saturation). `TONE_STYLE` appends the
+  line's tone to the actor's base style (`jual` upbeat salesy, `kesal` scolding, `usil` mischievous, `takut` nervous,
+  `kaget` shocked; `biasa` leaves the base style alone). Each line is cached by hash of model+voice+style+text as
+  `g-<hash>.wav` under `public/library/audio/voice/` (git-ignored). Free-tier limits: `gemini-3.8-flash-tts` is the
+  default model (10 requests/day); `GEMINI_TTS_MODEL=gemini-3.8-flash-lite-tts` switches to the lite model's separate
+  quota. Calls are paced `GEMINI_TTS_MIN_GAP` seconds apart (default 21 s, ~3 RPM), and a daily-quota 429 stops the
+  batch at once while already-cached lines stay reusable. Silences longer than `GEMINI_TTS_MAX_PAUSE` (0.30 s) inside
+  a line are tightened, and an optional per-line `tempo` (default 1.0) applies ffmpeg `atempo` at decode time — pitch
+  and timbre stay, only the pacing changes. `STUDIO_TTS=auto` (default) picks Gemini when the key is present; no key or
+  `STUDIO_TTS=edge` uses the **edge-tts fallback**: Microsoft's two Indonesian neural voices (`pip install edge-tts`;
+  only `id-ID-GadisNeural` and `id-ID-ArdiNeural` exist), built into per-character **actor chains** — TTS rate/pitch,
+  a resample formant shift (different body size), chest/head EQ shelves, presence peak, a touch of saturation, a gain
+  offset, a pan slot and its own phrase-gap length. That cast is deliberately far apart: Bu Dwi (Gadis, lower and
+  chestier, centre), Bu Susi (Gadis, higher and brighter, left), Joko (Ardi, pitched to a child, formants shifted
+  +4 semitones, fast and bright, right). In the fallback, tones add another layer (`jual` brighter and faster, `kesal`
+  lower and harder, `usil` cheeky, `takut` faster/higher, `kaget` high), and lines are split into acted phrases at
+  `!`, `?`, `.` and `…`, each synthesized separately with its own punctuation accent, chunk level and breath-sized gap
+  (punchlines get an extra beat); each phrase is cached by hash of voice+rate+pitch+text. A character document can
+  override any part of its profile, e.g. `"voice": {"pitch": -34, "rate": 56, "shift": -0.8, "gap": 0.07}` for edge,
+  or `"voice": {"provider": "gemini", "gemini": {"voice": "id-id-podcaster-2", "style": "warm, chatty"}}`. Lines are
+  trimmed of TTS silence, shaped and panned by cast order (index 0 centre, 1 left, 2 right). The music bed
+  sidechain-ducks about 6 dB under each line (attack 40 ms, release 110 ms), the voice bus sits about 6 dB over the
+  ducked bed, and the whole mix is remastered to −15.0 LUFS / −1.2 dBTP. If no provider can synthesize a line (missing
+  key/package or offline on a cache miss), the affected lines are skipped with a warning and the score still renders;
+  `--no-voice` (also on `render:studio`) forces that path. After scoring, `studio_score.py` writes each line's measured
+  length back to `dialog[].dur` in the script JSON (and clears stale values for lines that were not voiced). In the
+  picture, `StudioFilm` draws the active line as a cream comic bubble with the speaker's name pill, popping in at the
+  bottom of the frame for the measured `dur + 0.12 s` (clamped before the next line and the film end), falling back to
+  a text/tone estimate (`0.2 + length / chars-per-second`, from 11.5 for `biasa` up to 32 for `usil`) when no `dur`
+  has been measured yet. The dashboard keeps a line's `tempo` when saving and drops `dur` when its text is edited so
+  the next score run refreshes it.
 - **Audio in the picture.** `FilmProps.audio` carries the WAV path under `public/`; `StudioFilm` renders
   `<Audio src={staticFile(props.audio)} />` next to the scene, so Remotion muxes it into the MP4 (h264 + aac) and the
   dashboard Player plays it too. The dev API's `/api/film` runs the score script on save (so the preview has sound) and

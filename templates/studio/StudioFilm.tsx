@@ -24,17 +24,19 @@ const CAPTION_CPS: Record<DialogTone, number> = {
   biasa: 11.5, jual: 16, kesal: 16, usil: 32, takut: 28, kaget: 14,
 };
 
-/** how long a caption stays up when the script has no measured duration: about the speech length, capped by the next line */
+/** fallback caption length when the scorer has not measured the line yet: about the speech length, capped by the next line */
 export const captionDur = (text: string, tone: DialogTone = "biasa") =>
   Math.min(4.2, Math.max(0.9, 0.2 + text.length / (CAPTION_CPS[tone] ?? 12)));
 
-/** the line on screen at film time t (dialog sorted by start; a line gives way to the next one) */
+/** the line on screen at film time t (dialog sorted by start; a line gives way to the next one);
+ *  the scorer's measured `dur` wins, with a 0.12 s tail so the bubble leaves just after the voice ends */
 export const captionAt = (props: FilmProps, t: number): { line: DialogLine; name: string; end: number } | null => {
   const lines = [...(props.script.dialog ?? [])].filter((l) => l.text.trim()).sort((a, b) => a.at - b.at);
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const next = lines[i + 1];
-    const end = Math.min(l.at + captionDur(l.text, l.tone), (next ? next.at : props.script.seconds) - 0.01, props.script.seconds);
+    const held = typeof l.dur === "number" && l.dur > 0 ? l.dur + 0.12 : captionDur(l.text, l.tone);
+    const end = Math.min(l.at + held, (next ? next.at : props.script.seconds) - 0.01, props.script.seconds);
     if (t >= l.at && t < end && end > l.at) {
       const name = props.characters.find((c) => c.id === l.characterId)?.name ?? l.characterId;
       return { line: l, name, end };

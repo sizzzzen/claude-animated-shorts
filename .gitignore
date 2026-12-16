@@ -27,6 +27,11 @@ public/bridge/kenney/Models/
 public/bridge/kenney/Side/
 public/bridge/kenney/Textures/
 
+# local secrets (GEMINI_API_KEY for the optional Gemini TTS backend)
+.env
+.env.local
+.env.*.local
+
 # OS cruft
 .DS_Store
 Thumbs.db

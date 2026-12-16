@@ -23,7 +23,7 @@ const read = (kind) =>
   fs.readdirSync(path.join(LIB, kind)).filter((f) => f.endsWith(".json"))
     .map((f) => JSON.parse(fs.readFileSync(path.join(LIB, kind, f), "utf8")));
 
-const script = read("scripts").find((s) => s.id === id);
+let script = read("scripts").find((s) => s.id === id);
 if (!script) { console.error(`naskah "${id}" tidak ada di ${LIB}/scripts`); process.exit(1); }
 const location = read("locations").find((l) => l.id === script.locationId);
 if (!location) { console.error(`lokasi "${script.locationId}" tidak ada di ${LIB}/locations`); process.exit(1); }
@@ -39,6 +39,9 @@ if (!noScore) {
   const wav = path.join(LIB, "audio", `${id}.wav`);
   if (!fs.existsSync(wav)) { console.error(`skor tidak ditemukan: ${wav}`); process.exit(1); }
   audio = `library/audio/${id}.wav`;
+  // the score run stores each line's measured length in dialog[].dur: re-read so the render payload (and its captions)
+  // uses the voices that were just synthesized
+  script = read("scripts").find((s) => s.id === id) ?? script;
 }
 
 const films = path.join(LIB, "films");

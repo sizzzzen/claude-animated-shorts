@@ -363,10 +363,10 @@ const autoDialog = (
   const chOf = (id: string) => characters.find((c) => c.id === id);
   const first = (id: string) => (chOf(id)?.name ?? "").split(/\s+/).slice(-1)[0] || "kamu";
   const lines: DialogLine[] = [];
-  const push = (characterId: string | undefined, at: number, text: string, tone: DialogLine["tone"]) => {
+  const push = (characterId: string | undefined, at: number, text: string, tone: DialogLine["tone"], tempo?: number) => {
     if (!characterId || !Number.isFinite(at)) return;
     if (at < 0 || at > sec - 0.7) return;
-    lines.push({ characterId, at: Math.round(at * 100) / 100, text, tone });
+    lines.push({ characterId, at: Math.round(at * 100) / 100, text, tone, ...(tempo ? { tempo } : {}) });
   };
   const done = () => { lines.sort((a, b) => a.at - b.at); return lines; };
 
@@ -382,19 +382,21 @@ const autoDialog = (
     const mother = cast.find((c) => c.characterId !== vendor.characterId && c.characterId !== culprit?.characterId);
     const K = sp.knockAt ?? 6.9;
     const T = script.twist.at;
+    // offsets fit the measured Gemini voice lengths so no line steps on the knock/twist/button beats; the two
+    // punchlines after the twist get a small tempo lift to clear the final button (14.28 s)
     push(vendor.characterId, 0.2, "Ayam segar! Masih bisa berkokok, lho!", "jual");
-    if (mother) push(mother.characterId, 2.42, culprit ? `Satu kilo, ${honor}. ${first(culprit.characterId)}, jangan!` : `Satu kilo, ya, ${honor}.`, "biasa");
+    if (mother) push(mother.characterId, 2.73, culprit ? `Satu kilo, ${honor}. ${first(culprit.characterId)}, jangan!` : `Satu kilo, ya, ${honor}.`, "biasa");
     if (culprit) {
-      push(culprit.characterId, K - 1.45, "Cuma lihat... wah, gede banget!", "usil");
+      push(culprit.characterId, K - 1.88, "Cuma lihat... wah, gede banget!", "usil");
       const call = chOf(culprit.characterId)?.role === "anak" ? "Dasar bocah!" : `Dasar ${first(culprit.characterId)}!`;
-      push(vendor.characterId, K + 0.25, `${call} Ayamku jatuh!`, "kesal");
-      push(culprit.characterId, K + 2.15, `Bukan aku, ${honor}! Baskomnya sendiri!`, "takut");
+      push(vendor.characterId, K + 0.18, `${call} Ayamku jatuh!`, "kesal", 1.05);
+      push(culprit.characterId, K + 2.12, `Bukan aku, ${honor}! Baskomnya sendiri!`, "takut");
     } else {
-      push(vendor.characterId, K + 0.25, "Aduh! Ayamku jatuh!", "kesal");
+      push(vendor.characterId, K + 0.18, "Aduh! Ayamku jatuh!", "kesal");
     }
-    push(vendor.characterId, T + 0.14, "Eits! Setengah harga!", "jual");
-    if (mother) push(mother.characterId, T + 1.6, "Lho?! Dua kilo!", "kaget");
-    else if (culprit) push(culprit.characterId, T + 1.6, "Lho?! Aku juga!", "kaget");
+    push(vendor.characterId, T + 0.1, "Eits! Setengah harga!", "jual", 1.21);
+    if (mother) push(mother.characterId, T + 1.39, "Lho?! Dua kilo!", "kaget", 1.21);
+    else if (culprit) push(culprit.characterId, T + 1.39, "Lho?! Aku juga!", "kaget", 1.21);
     return done();
   }
 

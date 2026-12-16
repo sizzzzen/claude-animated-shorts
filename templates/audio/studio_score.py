@@ -8,15 +8,16 @@
 #   - per-shot actions              -> walking footsteps, the knock reactions, the harsh scolding and its whistle-stop
 # Generic scripts (no stall, no twist) get the same bouncy theme with a button at the end.
 #
-# Comedy dialogue: when the script has `dialog` lines, each one is voiced with Microsoft Edge's neural Indonesian voices
-# (edge-tts: id-ID-GadisNeural / id-ID-ArdiNeural — `pip install edge-tts`, cached per line under
-# public/library/audio/voice/ so repeat renders are offline and identical), trimmed, EQ'd and panned by the character.
+# Comedy dialogue: when the script has `dialog` lines, each one is voiced by a TTS backend (STUDIO_TTS=gemini|edge|auto;
+# auto = Gemini when GEMINI_API_KEY is set in the environment or .env.local, else edge-tts), cached per phrase under
+# public/library/audio/voice/ so repeat renders are offline and identical, trimmed, EQ'd and panned by the character.
 # The music ducks under each line, then the whole mix is mastered to the house target.
 #
 # Mastered like the rest of the house: own limiter to -15.0 LUFS integrated / -1.2 dBTP ceiling, exact film length.
 # Writes public/library/audio/<id>.wav (read by StudioFilm through staticFile) and out/naskah/<id>-score.wav.
 # Run:  python templates/audio/studio_score.py <script-id> [--no-voice]
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -24,12 +25,35 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import numpy as np
 from scipy.signal import lfilter, resample
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+
+
+def load_env():
+    """read KEY=VALUE pairs from .env.local (git-ignored) without overriding variables already set"""
+    p = os.path.join(ROOT, ".env.local")
+    if not os.path.exists(p):
+        return
+    try:
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
+load_env()
 
 from dsp import (SR, TAU, ns, rng, pan, place, fades, integrated, true_peak, write_wav, make_ir, convolve_st,
                  hp, phase, tt, modal, dbg, shelf, biquad)  # noqa: E402
@@ -51,8 +75,12 @@ R0 = rng(2026)
 
 
 # ---------------------------------------------------------------- read the script
+def script_path(sid):
+    return os.path.join(ROOT, "public", "library", "scripts", f"{sid}.json")
+
+
 def load_script(sid):
-    p = os.path.join(ROOT, "public", "library", "scripts", f"{sid}.json")
+    p = script_path(sid)
     if not os.path.exists(p):
         sys.exit(f"naskah '{sid}' tidak ada: {p}")
     with open(p, encoding="utf-8") as f:
@@ -113,34 +141,84 @@ def rev_cym(dur, r, bright=1.7):
     return y * np.linspace(0, 1, len(y)) ** 2.2
 
 
-# ---------------------------------------------------------------- dialogue voices (edge-tts, cached)
-# Edge only ships two Indonesian neural voices, so the cast is built from those two bases plus a per-character
-# "actor" chain: TTS rate/pitch, a resample pitch/formant shift (different body size, not just a higher voice),
-# EQ (chest vs. head voice), phrase gaps and a small gain offset. Two women therefore do not share one timbre.
+# ---------------------------------------------------------------- dialogue voices (Gemini TTS / edge-tts, cached)
+# Two TTS backends share these acting profiles:
+#   - gemini (default when GEMINI_API_KEY is set): every actor gets its own Indonesian voice from the Gemini Voice
+#     Library (id-id-*; prebuilt names like "Kore" also work) plus a short English style per line tone. A line is
+#     synthesized whole, so Gemini's own intonation, pauses and acting survive; only a light EQ is applied (no
+#     pitch/formant shifting, which sounds processed). GEMINI_VOICE_<ACTOR> (e.g. GEMINI_VOICE_ANAK=voice_...) swaps in
+#     a Voice-design id of your own project.
+#   - edge (fallback / STUDIO_TTS=edge): Edge ships only two Indonesian neural voices, so the cast is built from
+#     those two bases plus a per-character "actor" chain: TTS rate/pitch, a resample pitch/formant shift (different
+#     body size, not just a higher voice), EQ (chest vs. head voice), phrase gaps and a small gain offset.
 VOICE_ACTORS = {
     "muslimah": dict(label="Bu Dwi", voice="id-ID-GadisNeural", rate=50, pitch=-28, shift=-0.6,
-                     hp=95, lowf=260, low=2.2, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.8, gap=0.09, drive=0.25),
+                     hp=95, lowf=260, low=2.2, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.8, gap=0.09, drive=0.25,
+                     gemini=dict(voice="id-id-podcaster-2", style="warm, lively, expressive",
+                                 hp=95, lowf=260, low=1.0, presf=3800, pres=0.4, airf=7500, air=0.0)),
     "ibu": dict(label="Bu Susi", voice="id-ID-GadisNeural", rate=50, pitch=18, shift=0.0,
-                hp=150, lowf=300, low=-1.8, presf=4300, pres=2.4, airf=7500, air=1.8, gain=-0.6, gap=0.12, drive=0.0),
+                hp=150, lowf=300, low=-1.8, presf=4300, pres=2.4, airf=7500, air=1.8, gain=-0.6, gap=0.12, drive=0.0,
+                gemini=dict(voice="id-id-storyteller-1", style="gentle, polite, conversational",
+                            hp=150, lowf=300, low=-0.8, presf=4300, pres=0.8, airf=7500, air=0.8)),
     "pemudi": dict(label="pemudi", voice="id-ID-GadisNeural", rate=48, pitch=16, shift=0.2,
-                   hp=140, lowf=300, low=-1.0, presf=4400, pres=1.6, airf=7500, air=1.0, gain=-0.2, gap=0.06, drive=0.05),
+                   hp=140, lowf=300, low=-1.0, presf=4400, pres=1.6, airf=7500, air=1.0, gain=-0.2, gap=0.06, drive=0.05,
+                   gemini=dict(voice="id-id-storyteller-1", style="relaxed, casual, friendly",
+                               hp=140, lowf=300, low=-0.6, presf=4400, pres=0.8, airf=7500, air=0.6)),
     "nenek": dict(label="nenek", voice="id-ID-GadisNeural", rate=30, pitch=-18, shift=-0.5,
-                  hp=110, lowf=280, low=1.2, presf=3600, pres=0.4, airf=7000, air=-0.5, gain=0.0, gap=0.09, drive=0.15),
+                  hp=110, lowf=280, low=1.2, presf=3600, pres=0.4, airf=7000, air=-0.5, gain=0.0, gap=0.09, drive=0.15,
+                  gemini=dict(voice="id-id-tutor-1", style="warm, gentle, unhurried",
+                              hp=110, lowf=280, low=0.8, presf=3600, pres=0.2, airf=7000, air=-0.2)),
     "anak": dict(label="anak", voice="id-ID-ArdiNeural", rate=62, pitch=100, shift=4.0,
-                 hp=190, lowf=260, low=-4.0, presf=4800, pres=3.2, airf=7500, air=2.0, gain=0.4, gap=0.05, drive=0.15),
+                 hp=190, lowf=260, low=-4.0, presf=4800, pres=3.2, airf=7500, air=2.0, gain=0.4, gap=0.05, drive=0.15,
+                 gemini=dict(voice="id-id-assistant-1", style="cheeky, playful, excitable",
+                             hp=190, lowf=260, low=-2.0, presf=4800, pres=1.2, airf=7500, air=1.0)),
     "bapak": dict(label="bapak", voice="id-ID-ArdiNeural", rate=36, pitch=-26, shift=-0.7,
-                  hp=80, lowf=220, low=2.5, presf=3600, pres=0.2, airf=7000, air=-0.5, gain=0.2, gap=0.06, drive=0.15),
+                  hp=80, lowf=220, low=2.5, presf=3600, pres=0.2, airf=7000, air=-0.5, gain=0.2, gap=0.06, drive=0.15,
+                  gemini=dict(voice="id-id-podcaster-1", style="friendly, steady, conversational",
+                              hp=80, lowf=220, low=1.2, presf=3600, pres=0.2, airf=7000, air=-0.2)),
     "kakek": dict(label="kakek", voice="id-ID-ArdiNeural", rate=22, pitch=-38, shift=-1.0,
-                  hp=90, lowf=240, low=1.8, presf=3400, pres=0.0, airf=6800, air=-0.8, gain=0.0, gap=0.10, drive=0.2),
+                  hp=90, lowf=240, low=1.8, presf=3400, pres=0.0, airf=6800, air=-0.8, gain=0.0, gap=0.10, drive=0.2,
+                  gemini=dict(voice="id-id-podcaster-3", style="calm, unhurried, warm",
+                              hp=90, lowf=240, low=1.0, presf=3400, pres=0.0, airf=6800, air=-0.4)),
     "pria": dict(label="pria", voice="id-ID-ArdiNeural", rate=40, pitch=0, shift=0.0,
-                 hp=90, lowf=260, low=0.8, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.0, gap=0.055, drive=0.1),
+                 hp=90, lowf=260, low=0.8, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.0, gap=0.055, drive=0.1,
+                 gemini=dict(voice="id-id-assistant-1", style="casual, relaxed, conversational",
+                             hp=90, lowf=260, low=0.6, presf=3800, pres=0.4, airf=7500, air=0.0)),
     "wanita": dict(label="wanita", voice="id-ID-GadisNeural", rate=46, pitch=10, shift=0.0,
-                   hp=130, lowf=300, low=-0.6, presf=4200, pres=1.2, airf=7500, air=0.6, gain=-0.2, gap=0.06, drive=0.05),
+                   hp=130, lowf=300, low=-0.6, presf=4200, pres=1.2, airf=7500, air=0.6, gain=-0.2, gap=0.06, drive=0.05,
+                   gemini=dict(voice="id-id-tutor-1", style="warm, friendly, conversational",
+                               hp=130, lowf=300, low=-0.4, presf=4200, pres=0.5, airf=7500, air=0.3)),
+}
+GEMINI_FALLBACK = dict(voice="id-id-podcaster-1", style="warm, natural", hp=110, lowf=280, low=0.6, presf=4000,
+                       pres=0.4, airf=7500, air=0.0, gain=0.0, model="")
+_EDGE_KEYS = ("voice", "rate", "pitch", "shift", "hp", "lowf", "low", "presf", "pres", "airf", "air", "gain", "gap", "drive")
+_GEMINI_KEYS = ("voice", "style", "hp", "lowf", "low", "presf", "pres", "airf", "air", "gain", "model")
+# how each line tone is directed (Gemini wants short English style strings; the persona itself lives in the voice)
+TONE_STYLE = {
+    "biasa": "",                      # the actor's base style alone (Gemini's own default acting)
+    "jual": "cheerful, upbeat, salesy, calling out to customers, speaking a bit fast",
+    "kesal": "annoyed, scolding, raised voice, speaking fast, exasperated",
+    "usil": "mischievous, teasing, excited, speaking fast",
+    "takut": "nervous, defensive, blurting it out quickly, scared",
+    "kaget": "surprised, shocked, gasping, excited",
 }
 
 
-def voice_profile(ch, tone="biasa"):
-    """character document + line tone -> an acting profile (edge voice, prosody, timbre shift, EQ, gaps)."""
+def tts_provider():
+    """STUDIO_TTS=auto (default) -> Gemini when GEMINI_API_KEY is configured, else edge-tts; gemini | edge force one."""
+    mode = (os.environ.get("STUDIO_TTS") or "auto").strip().lower()
+    has_key = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    if mode == "edge":
+        return "edge", ""
+    if has_key:
+        return "gemini", ""
+    if mode == "gemini":
+        return "edge", "GEMINI_API_KEY belum ada; dialog memakai edge-tts"
+    return "edge", ""
+
+
+def voice_profile(ch, tone="biasa", provider=None):
+    """character document + line tone -> an acting profile for the active TTS backend (voice, style/prosody, EQ)."""
     ch = ch or {}
     role = ch.get("role", "") or ""
     name = ch.get("name", "") or ""
@@ -162,18 +240,47 @@ def voice_profile(ch, tone="biasa"):
     else:
         key = "pria"
     prof = dict(VOICE_ACTORS[key])
-    # a character document may override any part of its voice (e.g. "voice": {"pitch": -34, "rate": 56})
+    gem = {**GEMINI_FALLBACK, **(prof.pop("gemini", None) or {})}
+    # a character document may override any part of its voice (e.g. "voice": {"pitch": -34, "rate": 56}) or pick a
+    # Gemini persona: "voice": {"provider": "gemini", "gemini": {"voice": "id-id-podcaster-2", "style": "warm, chatty"}}
     override = ch.get("voice") or {}
+    prov = provider or tts_provider()[0]
     if isinstance(override, dict):
-        for k in ("voice", "rate", "pitch", "shift", "hp", "lowf", "low", "presf", "pres", "airf", "air", "gain", "gap", "drive"):
+        for k in _EDGE_KEYS:
             if k in override:
                 prof[k] = override[k]
+        go = override.get("gemini")
+        if isinstance(go, dict):
+            for k in _GEMINI_KEYS:
+                if k in go:
+                    gem[k] = go[k]
+        if override.get("provider") in ("gemini", "edge"):
+            prov = override["provider"]
+    if prov == "gemini":
+        envv = (os.environ.get(f"GEMINI_VOICE_{key.upper()}") or "").strip()
+        if envv:
+            gem["voice"] = envv
+    prof["gemini"] = gem
+    prof["provider"] = prov
     dr, dp = TONE_MOD.get(tone or "biasa", (0, 0))
     prof["rate"] = int(max(-20, min(100, int(prof["rate"]) + dr)))
     prof["pitch"] = int(max(-50, min(100, int(prof["pitch"]) + dp)))
     prof["key"] = key
     prof["tone"] = tone or "biasa"
     return prof
+
+
+def gemini_model():
+    return (os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts").strip()
+
+
+def gemini_style(prof, tone="biasa"):
+    """Gemini acting direction: the actor's short base style plus the line's tone (always English, per Gemini docs)."""
+    base = str(prof["gemini"].get("style") or "").strip().strip(",")
+    t = TONE_STYLE.get(tone or "biasa", "")
+    if base and t:
+        return f"{base}, {t}"
+    return base or t or "natural, conversational"
 
 
 def voice_spec(ch, tone="biasa"):
@@ -243,6 +350,95 @@ def voice_cache_path(voice, rate, pitch, text):
     return os.path.join(VOICE_DIR, f"{key}.mp3")
 
 
+def gemini_cache_path(model, voice, style, text):
+    key = hashlib.sha1(f"gemini|{model}|{voice}|{style}|{text}".encode("utf-8")).hexdigest()[:20]
+    return os.path.join(VOICE_DIR, f"g-{key}.wav")
+
+
+class GeminiQuota(RuntimeError):
+    """the daily Gemini TTS quota is spent: every further request today would fail the same way"""
+
+
+_gemini_last = [0.0]
+
+
+def gemini_tts(text, voice, style, model, timeout=180.0):
+    """Synthesize one line with Gemini TTS (REST generateContent, unary -> WAV 24 kHz mono) and return the WAV bytes.
+    Calls are paced to the free tier's 3 RPM; minute-level 429s retry after the server's retryDelay, while a daily
+    quota (retryDelay minutes/hours away) raises GeminiQuota at once so the remaining lines fail fast."""
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY belum diatur")
+    try:
+        gap = float(os.environ.get("GEMINI_TTS_MIN_GAP") or 21.0)
+    except ValueError:
+        gap = 21.0
+    try:
+        timeout = float(os.environ.get("GEMINI_TTS_TIMEOUT") or timeout)
+    except ValueError:
+        pass
+    attempts = 4
+    part = {"text": text}
+    if style:
+        part["speech_metadata"] = {"style": style}
+    body = {"contents": [{"role": "user", "parts": [part]}],
+            "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "speechConfig": {"voiceConfig": {"voice": voice}}}}
+    data = json.dumps(body).encode("utf-8")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    last_err = "gagal menghubungi Gemini TTS"
+    for attempt in range(attempts):
+        wait = gap - (time.time() - _gemini_last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _gemini_last[0] = time.time()
+        req = urllib.request.Request(url, data=data, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                reply = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "ignore")
+            msg, delay = "", None
+            try:
+                msg = str((json.loads(raw).get("error") or {}).get("message") or "")
+                m = re.search(r'"retryDelay":\s*"([0-9.]+)s"', raw)
+                delay = float(m.group(1)) if m else None
+            except Exception:
+                msg = raw[:200]
+            if msg:
+                detail = next((l.strip() for l in msg.splitlines() if l.strip().startswith("* ")), msg.splitlines()[0])
+            else:
+                detail = raw[:150]
+            retry = re.search(r"Please retry in [^.\s]+", msg)
+            last_err = f"HTTP {e.code}: {detail[:150]}" + (f" ({retry.group(0)})" if retry else "")
+            if e.code == 429:
+                wait_s = delay if delay is not None else 30.0
+                if wait_s > 90 or attempt == attempts - 1:
+                    raise GeminiQuota(last_err)
+                time.sleep(wait_s + 2.0)
+                continue
+            if e.code >= 500 and attempt < attempts - 1:
+                time.sleep(4.0 * (attempt + 1))
+                continue
+            break
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last_err = f"{e.__class__.__name__}: {str(e)[:140]}"
+            if attempt < attempts - 1:
+                time.sleep(3.0 * (attempt + 1))
+                continue
+            break
+        try:
+            parts = reply["candidates"][0]["content"]["parts"]
+            out = base64.b64decode(next(p["inlineData"]["data"] for p in parts if p.get("inlineData")))
+        except Exception:
+            why = (reply.get("promptFeedback") or {}).get("blockReason") or "balasan tanpa audio"
+            raise RuntimeError(f"Gemini TTS tidak mengembalikan audio ({why})")
+        if out[:4] != b"RIFF":
+            raise RuntimeError("Gemini TTS mengembalikan audio yang bukan WAV")
+        return out
+    raise RuntimeError(last_err)
+
+
 async def _synth_all(jobs):
     import edge_tts
     sem = asyncio.Semaphore(3)
@@ -254,9 +450,18 @@ async def _synth_all(jobs):
     await asyncio.gather(*(one(j) for j in jobs))
 
 
-def decode_voice(mp3_path, ffmpeg):
-    """mp3 -> mono 48 kHz float, leading/trailing edge-tts silence trimmed"""
-    raw = subprocess.check_output([ffmpeg, "-v", "error", "-i", mp3_path, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"])
+def decode_voice(mp3_path, ffmpeg, tempo=1.0):
+    """mp3/wav -> mono 48 kHz float, leading/trailing TTS silence trimmed; tempo > 1 speeds the line up with ffmpeg
+    atempo (WSOLA: pitch and timbre stay, only the pacing tightens), so the raw cached take never has to change"""
+    cmd = [ffmpeg, "-v", "error", "-i", mp3_path]
+    try:
+        tempo = float(tempo or 1.0)
+    except (TypeError, ValueError):
+        tempo = 1.0
+    if abs(tempo - 1.0) >= 0.01:
+        cmd += ["-af", f"atempo={max(0.5, min(2.0, tempo)):.3f}"]
+    cmd += ["-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
+    raw = subprocess.check_output(cmd)
     x = np.frombuffer(raw, "<f4").astype(np.float64)
     w = 240                                                     # 5 ms energy frames
     m = len(x) // w
@@ -272,6 +477,65 @@ def decode_voice(mp3_path, ffmpeg):
     i0 = max(0, int(act[0]) * w - ns(0.012))
     i1 = min(len(x), (int(act[-1]) + 1) * w + ns(0.07))
     return fades(x[i0:i1], 0.008, 0.05)
+
+
+def gemini_max_pause():
+    """longest silence kept inside a Gemini line (seconds); longer dramatic pauses are tightened, 0 disables"""
+    try:
+        return max(0.0, float(os.environ.get("GEMINI_TTS_MAX_PAUSE", "0.30")))
+    except ValueError:
+        return 0.30
+
+
+def tighten_pauses(x, max_pause=0.30, sr=SR):
+    """shorten silences longer than max_pause inside a synthesized line: keeps the acting, removes dead air.
+    Cuts only run through quiet 10 ms frames and get 6 ms edge fades, so there are no clicks."""
+    if not max_pause or max_pause <= 0 or len(x) < sr * 0.4:
+        return x
+    w = sr // 100                                           # 10 ms frames
+    m = len(x) // w
+    e = np.sqrt((x[: m * w].reshape(m, w) ** 2).mean(1))
+    pk = float(e.max())
+    if pk <= 0:
+        return x
+    quiet = e < max(0.003, pk * 0.04)
+    keep = np.ones(m, bool)
+    max_frames = int(round(max_pause * 100))
+    i = 0
+    while i < m:
+        if not quiet[i]:
+            i += 1
+            continue
+        j = i
+        while j < m and quiet[j]:
+            j += 1
+        if i > 0 and j < m and j - i > max_frames:
+            keep[i + max_frames:j] = False
+        i = j
+    if keep.all():
+        return x
+    segs, start = [], None
+    for k in range(m + 1):
+        on = k < m and keep[k]
+        if on and start is None:
+            start = k
+        elif not on and start is not None:
+            segs.append((start * w, k * w))
+            start = None
+    if len(x) > m * w:
+        segs.append((m * w, len(x)))
+    f = ns(0.006)
+    parts = []
+    for a, b in segs:
+        s = x[a:b].copy()
+        n = min(f, len(s) // 4)
+        if n > 0:
+            ramp = np.linspace(0.0, 1.0, n)
+            if parts:
+                s[:n] *= ramp
+            s[-n:] *= ramp[::-1]
+        parts.append(s)
+    return np.concatenate(parts)
 
 
 def load_cast(script):
@@ -303,7 +567,16 @@ def peak_eq(x, f, gain_db, q=0.9):
 
 
 def shape_voice(x, prof):
-    """one actor chain per line: timbre shift, high-pass, chest/head shelves, presence peak, fades."""
+    """per-line voice chain: timbre shift (edge actor chain only), high-pass, chest/head shelves, presence, fades.
+    Gemini voices are already the character: no pitch/formant shift and no saturation, just the light EQ."""
+    if prof.get("provider") == "gemini":
+        eq = prof["gemini"]
+        x = hp(x, eq["hp"], 2)
+        x = shelf(x, eq["lowf"], eq["low"], "low")
+        x = peak_eq(x, eq["presf"], eq["pres"])
+        x = shelf(x, eq["airf"], eq["air"], "high")
+        x = x / max(1e-9, np.abs(x).max()) * 0.95
+        return fades(x, 0.008, 0.05)
     x = pitch_shift(x, prof["shift"])
     x = hp(x, prof["hp"], 2)
     x = shelf(x, prof["lowf"], prof["low"], "low")
@@ -317,16 +590,18 @@ def shape_voice(x, prof):
 
 
 def prepare_dialog(script, no_voice=False):
-    """Synthesize the script's `dialog` lines (cached mp3 per acted phrase) and return shaped mono buffers."""
-    lines = [l for l in (script.get("dialog") or []) if str(l.get("text", "")).strip()]
-    res = {"lines": [], "warn": "", "skipped": no_voice or not lines}
+    """Synthesize the script's `dialog` lines (cached per line for Gemini, per acted phrase for edge) -> shaped buffers."""
+    lines = [(i, l) for i, l in enumerate(script.get("dialog") or []) if str(l.get("text", "")).strip()]
+    provider, note = tts_provider()
+    res = {"lines": [], "warn": note, "skipped": no_voice or not lines, "provider": provider}
     if res["skipped"]:
         return res
-    try:
-        import edge_tts  # noqa: F401
-    except Exception as e:
-        res["warn"] = f"edge-tts belum terpasang ({e.__class__.__name__}); dialog dilewati (pip install edge-tts)"
-        return res
+    if provider == "edge":
+        try:
+            import edge_tts  # noqa: F401
+        except Exception as e:
+            res["warn"] = f"edge-tts belum terpasang ({e.__class__.__name__}); dialog dilewati (pip install edge-tts)"
+            return res
     ffmpeg = ffmpeg_exe()
     if not ffmpeg:
         res["warn"] = "ffmpeg tidak ditemukan; dialog dilewati"
@@ -334,12 +609,29 @@ def prepare_dialog(script, no_voice=False):
     cast = load_cast(script)
     idx = {c["characterId"]: i for i, c in enumerate(script.get("cast", []))}
     os.makedirs(VOICE_DIR, exist_ok=True)
-    jobs, metas = [], []
-    for order, l in enumerate(sorted(lines, key=lambda l: float(l.get("at", 0.0)))):
+    edge_jobs, gem_jobs, metas = [], [], []
+    for order, (src, l) in enumerate(sorted(lines, key=lambda p: float(p[1].get("at", 0.0)))):
         cid = str(l.get("characterId", ""))
         text = str(l["text"]).strip()
         tone = l.get("tone", "biasa")
-        prof = voice_profile(cast.get(cid), tone)
+        try:
+            tempo = max(0.6, min(1.6, float(l.get("tempo") or 1.0)))
+        except (TypeError, ValueError):
+            tempo = 1.0
+        prof = voice_profile(cast.get(cid), tone, provider)
+        pi = idx.get(cid, order) % len(PAN_BY_INDEX)
+        if prof["provider"] == "gemini":
+            gem = prof["gemini"]
+            model = gem.get("model") or gemini_model()
+            style = gemini_style(prof, tone)
+            path = gemini_cache_path(model, gem["voice"], style, text)
+            if not os.path.exists(path):
+                gem_jobs.append({"text": text, "voice": gem["voice"], "style": style, "model": model, "path": path})
+            metas.append({"order": order, "src": src, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
+                          "tone": tone, "voice": gem["voice"], "rate": "", "pitch": "", "model": model,
+                          "style": style, "tempo": tempo, "profile": prof, "pi": pi,
+                          "chunks": [{"text": text, "path": path, "gap": 0.0, "level": 1.0}]})
+            continue
         chunks = []
         for c in performance_chunks(text, prof, tone):
             rate, pitch = f"{c['rate']:+d}%", f"{c['pitch']:+d}Hz"
@@ -347,21 +639,38 @@ def prepare_dialog(script, no_voice=False):
             cm = {**c, "rate": rate, "pitch": pitch, "path": path}
             chunks.append(cm)
             if not os.path.exists(path):
-                jobs.append({"text": c["text"], "voice": prof["voice"], "rate": rate, "pitch": pitch,
-                             "path": path, "tmp": path + ".part.mp3"})
-        metas.append({"order": order, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
+                edge_jobs.append({"text": c["text"], "voice": prof["voice"], "rate": rate, "pitch": pitch,
+                                  "path": path, "tmp": path + ".part.mp3"})
+        metas.append({"order": order, "src": src, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
                       "tone": tone, "voice": prof["voice"], "rate": f"{prof['rate']:+d}%",
-                      "pitch": f"{prof['pitch']:+d}Hz", "profile": prof, "chunks": chunks,
-                      "pi": idx.get(cid, order) % len(PAN_BY_INDEX)})
-    if jobs:
+                      "pitch": f"{prof['pitch']:+d}Hz", "model": "", "style": "", "tempo": tempo, "profile": prof,
+                      "chunks": chunks, "pi": pi})
+    gem_err = ""
+    for j in gem_jobs:
         try:
-            asyncio.run(_synth_all(jobs))
-            for j in jobs:
+            wav = gemini_tts(j["text"], j["voice"], j["style"], j["model"])
+            with open(j["path"] + ".part", "wb") as f:
+                f.write(wav)
+            os.replace(j["path"] + ".part", j["path"])
+            print(f"  tts    {j['voice']:<22s} {j['style'][:46]:<46s} {j['text']}")
+        except GeminiQuota as e:
+            gem_err = f"kuota Gemini TTS habis ({e})"
+            break
+        except Exception as e:
+            gem_err = f"Gemini TTS gagal ({e})"
+            print(f"  ! gemini tts gagal ({j['text'][:28]}...): {e}")
+    left = sum(1 for j in gem_jobs if not os.path.exists(j["path"]))
+    if left:
+        res["warn"] = f"{gem_err}; {left} baris belum ter-cache dilewati"
+    if edge_jobs:
+        try:
+            asyncio.run(_synth_all(edge_jobs))
+            for j in edge_jobs:
                 if os.path.exists(j["tmp"]):
                     os.replace(j["tmp"], j["path"])
         except Exception as e:
             res["warn"] = f"voice online gagal ({e.__class__.__name__}); baris yang belum ter-cache dilewati"
-            for j in jobs:
+            for j in edge_jobs:
                 try:
                     if os.path.exists(j["tmp"]):
                         os.remove(j["tmp"])
@@ -374,7 +683,7 @@ def prepare_dialog(script, no_voice=False):
                 missing = True
                 break
             try:
-                x = decode_voice(cm["path"], ffmpeg)
+                x = decode_voice(cm["path"], ffmpeg, m.get("tempo", 1.0))
             except Exception as e:
                 print(f"  voice decode gagal ({cm['text'][:24]}...): {e}")
                 missing = True
@@ -387,7 +696,10 @@ def prepare_dialog(script, no_voice=False):
                 xs.append(np.zeros(ns(cm["gap"])))
         if missing or not xs:
             continue
-        x = shape_voice(np.concatenate(xs), m["profile"])
+        x = np.concatenate(xs)
+        if m["profile"].get("provider") == "gemini":
+            x = tighten_pauses(x, gemini_max_pause())
+        x = shape_voice(x, m["profile"])
         if len(x) < ns(0.08):
             continue
         m["x"] = x
@@ -665,10 +977,15 @@ def score(script, no_voice=False):
             place(V, pan(x, pan_x), m["at"], 1.0)
             a, b = max(0.0, m["at"]), min(sec, m["at"] + m["dur"])
             spans.append((a, b))
-            line_info.append({"at": round(a, 2), "dur": round(m["dur"], 2), "characterId": m["characterId"],
-                              "voice": prof["key"]})
-            print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {prof['label']:<9s} {m['voice'].split('-')[-1][:6]}"
-                  f" {m['rate']:>4s} {m['pitch']:>5s} shift{prof['shift']:+.1f}  {m['text']}")
+            line_info.append({"src": m["src"], "at": round(a, 2), "dur": round(m["dur"], 2),
+                              "characterId": m["characterId"], "voice": prof["key"], "tts": prof.get("provider", "edge")})
+            if prof.get("provider") == "gemini":
+                sp = f" x{m['tempo']:.2f}" if abs(m.get("tempo", 1.0) - 1.0) >= 0.01 else ""
+                print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {prof['label']:<9s} {m['voice']:<22s}"
+                      f" {m['tone']:<6s}{sp} {m['text']}")
+            else:
+                print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {prof['label']:<9s} {m['voice'].split('-')[-1][:6]}"
+                      f" {m['rate']:>4s} {m['pitch']:>5s} shift{prof['shift']:+.1f}  {m['text']}")
         room = make_ir(0.55, 51, pre=0.012, hf=2.2)
         V = V + 0.09 * convolve_st(V.mean(0), room)
         active = np.zeros(N, bool)
@@ -702,21 +1019,53 @@ def score(script, no_voice=False):
         "buttonAt": buttonAt, "sections": [round(float(v), 2) if v is not None else None for v in (reach0, scold0)],
         "lufs": float(integrated(y)), "tpt": float(true_peak(y)), "samples": int(N),
         "dialog": len(line_info), "lines": line_info, "voice": bool(dlg["lines"]), "warn": dlg["warn"],
+        "tts": dlg.get("provider", "edge"),
     }
     return y, info
 
 
 def main():
     args = sys.argv[1:]
+    if "--tts" in args:
+        i = args.index("--tts")
+        if i + 1 >= len(args):
+            sys.exit("--tts butuh nilai: gemini | edge | auto")
+        os.environ["STUDIO_TTS"] = args[i + 1]
+        del args[i:i + 2]
+    for a in list(args):
+        if a.startswith("--tts="):
+            os.environ["STUDIO_TTS"] = a.split("=", 1)[1]
+            args.remove(a)
     flags = {a for a in args if a.startswith("--")}
     rest = [a for a in args if not a.startswith("--")]
     if not rest:
-        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah> [--no-voice]")
+        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah> [--no-voice] [--tts gemini|edge|auto]")
     sid = rest[0]
     script = load_script(sid)
     y, info = score(script, no_voice="--no-voice" in flags)
     print(f"studio score '{sid}': {info['seconds']:.0f} s, {info['samples']} samples; knock {info['knockAt']}, twist {info['twistAt']}, "
-          f"button {info['buttonAt']:.2f}; dialog {info['dialog']} baris; master {info['lufs']:.2f} LUFS, TP {info['tpt']:.2f} dBTP")
+          f"button {info['buttonAt']:.2f}; dialog {info['dialog']} baris ({info['tts']}); "
+          f"master {info['lufs']:.2f} LUFS, TP {info['tpt']:.2f} dBTP")
+    # store each spoken line's measured length in the script JSON so the film's captions follow the real voices
+    # (a line that was skipped or not voiced loses any stale `dur`, so captions fall back to the estimate)
+    spoken = {ln["src"]: ln["dur"] for ln in info["lines"] if "src" in ln}
+    changed = False
+    for i, ln in enumerate(script.get("dialog") or []):
+        if not str(ln.get("text", "")).strip():
+            continue
+        d = spoken.get(i)
+        if d is None:
+            if "dur" in ln:
+                ln.pop("dur")
+                changed = True
+        elif ln.get("dur") != d:
+            ln["dur"] = d
+            changed = True
+    if changed:
+        with open(script_path(sid), "w", encoding="utf-8") as f:
+            json.dump(script, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print(f"updated {script_path(sid)}: dialog[].dur = {[ln.get('dur') for ln in script.get('dialog') or []]}")
     for p in (os.path.join(ROOT, "public", "library", "audio", f"{sid}.wav"),
               os.path.join(ROOT, "out", "naskah", f"{sid}-score.wav")):
         os.makedirs(os.path.dirname(p), exist_ok=True)
