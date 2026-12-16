@@ -65,6 +65,7 @@ DLG_LEVEL = -15.5      # active-speech loudness of the dialogue bus (LUFS) befor
 DLG_DUCK_DB = -6.0     # how far the music bed dips under a spoken line
 VOICE_DIR = os.environ.get("STUDIO_VOICE_DIR") or os.path.join(ROOT, "public", "library", "audio", "voice")
 CHAR_DIR = os.path.join(ROOT, "public", "library", "characters")
+VOICE_STYLES_FILE = os.path.join(HERE, "voice_styles.json")
 FEMALE_ROLES = {"ibu", "muslimah", "pemudi", "nenek"}
 TONE_MOD = {"biasa": (0, 0), "jual": (6, 8), "kesal": (8, -8), "usil": (0, 4), "takut": (10, 6), "kaget": (4, 10)}
 PAN_BY_INDEX = [0.0, -0.28, 0.24, -0.4, 0.4, -0.2]
@@ -204,9 +205,35 @@ TONE_STYLE = {
 }
 
 
+def load_voice_styles():
+    """read templates/audio/voice_styles.json (named render voice styles); missing file = no style overrides"""
+    try:
+        with open(VOICE_STYLES_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"active": "", "styles": {}}
+
+
+def active_style():
+    """the named voice style every render uses: STUDIO_VOICE_STYLE overrides the file's `active` entry."""
+    data = load_voice_styles()
+    styles = data.get("styles") or {}
+    name = (os.environ.get("STUDIO_VOICE_STYLE") or data.get("active") or "").strip()
+    if name not in styles:
+        name = next(iter(styles), "")
+    st = dict(styles.get(name) or {})
+    st["id"] = name
+    return st
+
+
+def style_value(key, default=None):
+    v = active_style().get(key, default)
+    return default if v is None else v
+
+
 def tts_provider():
-    """STUDIO_TTS=auto (default) -> Gemini when GEMINI_API_KEY is configured, else edge-tts; gemini | edge force one."""
-    mode = (os.environ.get("STUDIO_TTS") or "auto").strip().lower()
+    """provider = style `provider` (natural: auto) or STUDIO_TTS; auto -> Gemini when GEMINI_API_KEY is set, else edge."""
+    mode = (os.environ.get("STUDIO_TTS") or style_value("provider", "auto") or "auto").strip().lower()
     has_key = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
     if mode == "edge":
         return "edge", ""
@@ -218,7 +245,8 @@ def tts_provider():
 
 
 def voice_profile(ch, tone="biasa", provider=None):
-    """character document + line tone -> an acting profile for the active TTS backend (voice, style/prosody, EQ)."""
+    """character document + line tone -> an acting profile for the active TTS backend (voice, style/prosody, EQ).
+    Order of precedence: actor preset -> active voice style -> character `voice` overrides -> GEMINI_VOICE_<ACTOR>."""
     ch = ch or {}
     role = ch.get("role", "") or ""
     name = ch.get("name", "") or ""
@@ -239,12 +267,22 @@ def voice_profile(ch, tone="biasa", provider=None):
         key = "wanita"
     else:
         key = "pria"
+    override = ch.get("voice") or {}
+    if isinstance(override, dict):
+        actor = override.get("actor")
+        if isinstance(actor, str) and actor.strip() in VOICE_ACTORS:
+            key = actor.strip()
     prof = dict(VOICE_ACTORS[key])
     gem = {**GEMINI_FALLBACK, **(prof.pop("gemini", None) or {})}
+    sa = (active_style().get("actors") or {}).get(key) or {}
+    if isinstance(sa, dict):
+        for k in _GEMINI_KEYS:
+            if k in sa and sa[k] is not None:
+                gem[k] = sa[k]
     # a character document may override any part of its voice (e.g. "voice": {"pitch": -34, "rate": 56}) or pick a
-    # Gemini persona: "voice": {"provider": "gemini", "gemini": {"voice": "id-id-podcaster-2", "style": "warm, chatty"}}
-    override = ch.get("voice") or {}
+    # Gemini persona: "voice": {"actor": "nenek", "gemini": {"voice": "id-id-podcaster-2", "style": "warm, chatty"}}
     prov = provider or tts_provider()[0]
+    explicit_gemini_voice = False
     if isinstance(override, dict):
         for k in _EDGE_KEYS:
             if k in override:
@@ -252,11 +290,13 @@ def voice_profile(ch, tone="biasa", provider=None):
         go = override.get("gemini")
         if isinstance(go, dict):
             for k in _GEMINI_KEYS:
-                if k in go:
+                if k in go and go[k] is not None and go[k] != "":
                     gem[k] = go[k]
+                    if k == "voice":
+                        explicit_gemini_voice = True
         if override.get("provider") in ("gemini", "edge"):
             prov = override["provider"]
-    if prov == "gemini":
+    if prov == "gemini" and not explicit_gemini_voice:
         envv = (os.environ.get(f"GEMINI_VOICE_{key.upper()}") or "").strip()
         if envv:
             gem["voice"] = envv
@@ -267,17 +307,19 @@ def voice_profile(ch, tone="biasa", provider=None):
     prof["pitch"] = int(max(-50, min(100, int(prof["pitch"]) + dp)))
     prof["key"] = key
     prof["tone"] = tone or "biasa"
+    prof["style"] = active_style().get("id", "")
     return prof
 
 
 def gemini_model():
-    return (os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts").strip()
+    return (os.environ.get("GEMINI_TTS_MODEL") or style_value("gemini_model", "") or "gemini-3.8-flash-tts").strip()
 
 
 def gemini_style(prof, tone="biasa"):
     """Gemini acting direction: the actor's short base style plus the line's tone (always English, per Gemini docs)."""
     base = str(prof["gemini"].get("style") or "").strip().strip(",")
-    t = TONE_STYLE.get(tone or "biasa", "")
+    tones = {**TONE_STYLE, **(active_style().get("tone_style") or {})}
+    t = tones.get(tone or "biasa", "")
     if base and t:
         return f"{base}, {t}"
     return base or t or "natural, conversational"
@@ -480,10 +522,14 @@ def decode_voice(mp3_path, ffmpeg, tempo=1.0):
 
 
 def gemini_max_pause():
-    """longest silence kept inside a Gemini line (seconds); longer dramatic pauses are tightened, 0 disables"""
+    """longest silence kept inside a Gemini line (seconds); longer dramatic pauses are tightened, 0 disables.
+    GEMINI_TTS_MAX_PAUSE overrides the active style's `max_pause`."""
+    raw = os.environ.get("GEMINI_TTS_MAX_PAUSE")
+    if raw is None or raw == "":
+        raw = style_value("max_pause", 0.30)
     try:
-        return max(0.0, float(os.environ.get("GEMINI_TTS_MAX_PAUSE", "0.30")))
-    except ValueError:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
         return 0.30
 
 
@@ -589,8 +635,9 @@ def shape_voice(x, prof):
     return fades(x, 0.008, 0.05)
 
 
-def prepare_dialog(script, no_voice=False):
-    """Synthesize the script's `dialog` lines (cached per line for Gemini, per acted phrase for edge) -> shaped buffers."""
+def prepare_dialog(script, no_voice=False, cast_override=None):
+    """Synthesize the script's `dialog` lines (cached per line for Gemini, per acted phrase for edge) -> shaped buffers.
+    `cast_override` (id -> character document) lets the dashboard preview an unsaved character draft."""
     lines = [(i, l) for i, l in enumerate(script.get("dialog") or []) if str(l.get("text", "")).strip()]
     provider, note = tts_provider()
     res = {"lines": [], "warn": note, "skipped": no_voice or not lines, "provider": provider}
@@ -606,7 +653,7 @@ def prepare_dialog(script, no_voice=False):
     if not ffmpeg:
         res["warn"] = "ffmpeg tidak ditemukan; dialog dilewati"
         return res
-    cast = load_cast(script)
+    cast = cast_override if cast_override is not None else load_cast(script)
     idx = {c["characterId"]: i for i, c in enumerate(script.get("cast", []))}
     os.makedirs(VOICE_DIR, exist_ok=True)
     edge_jobs, gem_jobs, metas = [], [], []
@@ -738,6 +785,8 @@ def score(script, no_voice=False):
     dlg = prepare_dialog(script, no_voice=no_voice)
     if dlg["warn"]:
         print(f"  ! {dlg['warn']}")
+    if not dlg["skipped"]:
+        print(f"  voice style: {style_value('id', '-')} ({dlg['provider']}, model {gemini_model()})")
 
     knock = None
     for s in script.get("set") or []:
@@ -992,13 +1041,15 @@ def score(script, no_voice=False):
         for a, b in spans:
             active[max(0, ns(a)):min(N, ns(b))] = True
         Lv = integrated(V[:, active]) if active.any() else integrated(V)
-        gv = dbg(DLG_LEVEL - Lv) if np.isfinite(Lv) else 1.0
+        dlg_level = float(style_value("dlg_level", DLG_LEVEL))
+        duck_db = float(style_value("duck_db", DLG_DUCK_DB))
+        gv = dbg(dlg_level - Lv) if np.isfinite(Lv) else 1.0
         V = V * gv
-        dk = duck_gain(N, spans)
+        dk = duck_gain(N, spans, depth_db=duck_db)
         bed = music * dk[None, :]
         Lbed = integrated(bed[:, active])
-        print(f"  voice bus: {len(dlg['lines'])} lines, active {Lv:.1f} LUFS -> {DLG_LEVEL:.1f} (gain {20 * np.log10(gv):+.1f} dB); "
-              f"music ducks {DLG_DUCK_DB:.1f} dB -> bed under speech {Lbed:.1f} LUFS ({DLG_LEVEL - Lbed:+.1f} dB voice-over-music)")
+        print(f"  voice bus: {len(dlg['lines'])} lines, active {Lv:.1f} LUFS -> {dlg_level:.1f} (gain {20 * np.log10(gv):+.1f} dB); "
+              f"music ducks {duck_db:.1f} dB -> bed under speech {Lbed:.1f} LUFS ({dlg_level - Lbed:+.1f} dB voice-over-music)")
         mix = bed + V
     else:
         mix = music
@@ -1019,7 +1070,7 @@ def score(script, no_voice=False):
         "buttonAt": buttonAt, "sections": [round(float(v), 2) if v is not None else None for v in (reach0, scold0)],
         "lufs": float(integrated(y)), "tpt": float(true_peak(y)), "samples": int(N),
         "dialog": len(line_info), "lines": line_info, "voice": bool(dlg["lines"]), "warn": dlg["warn"],
-        "tts": dlg.get("provider", "edge"),
+        "tts": dlg.get("provider", "edge"), "style": style_value("id", ""),
     }
     return y, info
 
@@ -1032,19 +1083,28 @@ def main():
             sys.exit("--tts butuh nilai: gemini | edge | auto")
         os.environ["STUDIO_TTS"] = args[i + 1]
         del args[i:i + 2]
+    if "--style" in args:
+        i = args.index("--style")
+        if i + 1 >= len(args):
+            sys.exit("--style butuh nama style dari templates/audio/voice_styles.json")
+        os.environ["STUDIO_VOICE_STYLE"] = args[i + 1]
+        del args[i:i + 2]
     for a in list(args):
         if a.startswith("--tts="):
             os.environ["STUDIO_TTS"] = a.split("=", 1)[1]
             args.remove(a)
+        elif a.startswith("--style="):
+            os.environ["STUDIO_VOICE_STYLE"] = a.split("=", 1)[1]
+            args.remove(a)
     flags = {a for a in args if a.startswith("--")}
     rest = [a for a in args if not a.startswith("--")]
     if not rest:
-        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah> [--no-voice] [--tts gemini|edge|auto]")
+        sys.exit("pakai: python templates/audio/studio_score.py <id-naskah> [--no-voice] [--tts gemini|edge|auto] [--style <nama>]")
     sid = rest[0]
     script = load_script(sid)
     y, info = score(script, no_voice="--no-voice" in flags)
     print(f"studio score '{sid}': {info['seconds']:.0f} s, {info['samples']} samples; knock {info['knockAt']}, twist {info['twistAt']}, "
-          f"button {info['buttonAt']:.2f}; dialog {info['dialog']} baris ({info['tts']}); "
+          f"button {info['buttonAt']:.2f}; dialog {info['dialog']} baris ({info['tts']}, style {info['style'] or '-'}); "
           f"master {info['lufs']:.2f} LUFS, TP {info['tpt']:.2f} dBTP")
     # store each spoken line's measured length in the script JSON so the film's captions follow the real voices
     # (a line that was skipped or not voiced loses any stale `dur`, so captions fall back to the estimate)

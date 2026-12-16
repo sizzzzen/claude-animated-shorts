@@ -1,0 +1,124 @@
+{
+  "_doc": "Named voice styles for Studio Kampung films. studio_score.py reads the active style (env STUDIO_VOICE_STYLE overrides `active`) so every render keeps the same Gemini TTS model, cast voices, acting style and mix. Add a new style under `styles` to experiment; set it active from the dashboard's Setting menu or with STUDIO_VOICE_STYLE=<id>.",
+  "active": "natural",
+  "styles": {
+    "natural": {
+      "label": "Natural (Gemini)",
+      "description": "Google Gemini TTS model lite, suara Indonesia per aktor, arahan gaya per nada. Ini style yang dipakai dan disetujui untuk render Studio Kampung.",
+      "provider": "auto",
+      "gemini_model": "gemini-3.8-flash-lite-tts",
+      "max_pause": 0.3,
+      "dlg_level": -15.5,
+      "duck_db": -6,
+      "tone_style": {
+        "biasa": "",
+        "jual": "cheerful, upbeat, salesy, calling out to customers, speaking a bit fast",
+        "kesal": "annoyed, scolding, raised voice, speaking fast, exasperated",
+        "usil": "mischievous, teasing, excited, speaking fast",
+        "takut": "nervous, defensive, blurting it out quickly, scared",
+        "kaget": "surprised, shocked, gasping, excited"
+      },
+      "actors": {
+        "muslimah": {
+          "voice": "id-id-podcaster-2",
+          "style": "warm, lively, expressive",
+          "hp": 95,
+          "lowf": 260,
+          "low": 1,
+          "presf": 3800,
+          "pres": 0.4,
+          "airf": 7500,
+          "air": 0
+        },
+        "ibu": {
+          "voice": "id-id-storyteller-1",
+          "style": "gentle, polite, conversational",
+          "hp": 150,
+          "lowf": 300,
+          "low": -0.8,
+          "presf": 4300,
+          "pres": 0.8,
+          "airf": 7500,
+          "air": 0.8
+        },
+        "pemudi": {
+          "voice": "id-id-storyteller-1",
+          "style": "relaxed, casual, friendly",
+          "hp": 140,
+          "lowf": 300,
+          "low": -0.6,
+          "presf": 4400,
+          "pres": 0.8,
+          "airf": 7500,
+          "air": 0.6
+        },
+        "nenek": {
+          "voice": "id-id-tutor-1",
+          "style": "warm, gentle, unhurried",
+          "hp": 110,
+          "lowf": 280,
+          "low": 0.8,
+          "presf": 3600,
+          "pres": 0.2,
+          "airf": 7000,
+          "air": -0.2
+        },
+        "anak": {
+          "voice": "voice_txizqu7q7dyx",
+          "style": "cheeky, playful, excitable",
+          "hp": 190,
+          "lowf": 260,
+          "low": -2,
+          "presf": 4800,
+          "pres": 1.2,
+          "airf": 7500,
+          "air": 1
+        },
+        "bapak": {
+          "voice": "id-id-podcaster-1",
+          "style": "friendly, steady, conversational",
+          "hp": 80,
+          "lowf": 220,
+          "low": 1.2,
+          "presf": 3600,
+          "pres": 0.2,
+          "airf": 7000,
+          "air": -0.2
+        },
+        "kakek": {
+          "voice": "id-id-podcaster-3",
+          "style": "calm, unhurried, warm",
+          "hp": 90,
+          "lowf": 240,
+          "low": 1,
+          "presf": 3400,
+          "pres": 0,
+          "airf": 6800,
+          "air": -0.4
+        },
+        "pria": {
+          "voice": "id-id-assistant-1",
+          "style": "casual, relaxed, conversational",
+          "hp": 90,
+          "lowf": 260,
+          "low": 0.6,
+          "presf": 3800,
+          "pres": 0.4,
+          "airf": 7500,
+          "air": 0
+        },
+        "wanita": {
+          "voice": "id-id-tutor-1",
+          "style": "warm, friendly, conversational",
+          "hp": 130,
+          "lowf": 300,
+          "low": -0.4,
+          "presf": 4200,
+          "pres": 0.5,
+          "airf": 7500,
+          "air": 0.3
+        }
+      }
+    }
+  }
+}

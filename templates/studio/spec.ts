@@ -25,6 +25,20 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "menawarkan", label: "Menawarkan" },
 ];
 
+/** per-character voice overrides read by studio_score.py's voice_profile(); absent fields fall back to the active
+ *  named voice style (templates/audio/voice_styles.json) and the role preset. */
+export type CharacterVoice = {
+  /** base actor preset key (muslimah, ibu, pemudi, nenek, anak, bapak, kakek, pria, wanita) */
+  actor?: string;
+  provider?: "gemini" | "edge";
+  gemini?: { voice?: string; style?: string; model?: string; gain?: number };
+  /** edge-tts fallback overrides */
+  voice?: string;
+  rate?: number;
+  pitch?: number;
+  gain?: number;
+};
+
 export type CharacterSpec = {
   id: string;
   name: string;
@@ -37,12 +51,37 @@ export type CharacterSpec = {
   /** world scale: 0.8 for a child, 1 for an adult */
   scale: number;
   prop?: "spool" | null;
-  /** optional voice-actor overrides read by studio_score.py (pitch, rate, shift, gap, EQ...); absent = role preset */
-  voice?: Record<string, string | number>;
+  /** optional voice overrides (actor preset / Gemini voice + acting style / edge fallback); absent = style preset */
+  voice?: CharacterVoice;
   /** what the parser did not understand, shown in the UI instead of being silently dropped */
   unsupported?: string[];
   createdAt: string;
 };
+
+/** Gemini voices offered by the dashboard (Indonesian prebuilt voices from the Gemini TTS voice library); any other
+ *  id (e.g. a Voice-design id like voice_txizqu7q7dyx) can still be typed in the custom field. */
+export const GEMINI_VOICES: { id: string; label: string }[] = [
+  { id: "id-id-podcaster-1", label: "id-id-podcaster-1 · pria, tenang" },
+  { id: "id-id-podcaster-2", label: "id-id-podcaster-2 · wanita, lincah (Bu Dwi)" },
+  { id: "id-id-podcaster-3", label: "id-id-podcaster-3 · pria, hangat" },
+  { id: "id-id-storyteller-1", label: "id-id-storyteller-1 · wanita, bercerita (Bu Susi)" },
+  { id: "id-id-assistant-1", label: "id-id-assistant-1 · netral" },
+  { id: "id-id-tutor-1", label: "id-id-tutor-1 · wanita, ramah" },
+  { id: "id-id-education-1", label: "id-id-education-1 · edukasi" },
+];
+
+/** voice actors a character can borrow as its base preset (mirrors studio_score.py VOICE_ACTORS keys) */
+export const VOICE_ACTORS: { key: string; label: string }[] = [
+  { key: "muslimah", label: "muslimah (Bu Dwi)" },
+  { key: "ibu", label: "ibu (Bu Susi)" },
+  { key: "pemudi", label: "pemudi" },
+  { key: "nenek", label: "nenek" },
+  { key: "anak", label: "anak (Joko)" },
+  { key: "bapak", label: "bapak" },
+  { key: "kakek", label: "kakek" },
+  { key: "pria", label: "pria" },
+  { key: "wanita", label: "wanita" },
+];
 
 export type LocationFlags = {
   /** the field itself: flooded paddies + bunds (sawah only) */

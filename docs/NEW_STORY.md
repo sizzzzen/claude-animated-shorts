@@ -232,10 +232,30 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   just before the crane lifts at 12.0 s — so the final crane frame is the whole tableau: seller beaming with the
   chicken, mother and child gasping. A bare reaction clause ("bu susi kaget") after the mischief/anger clause is read as
   the third-shot reaction rather than the arrival, so those lines also land in shot 3.
-- **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save), *Lokasi* (prompt → flags → live Player
-  preview of the real set), *Naskah* (cast, three action selects per player, positions, stall + knock time,
+- **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save; **+ Karakter baru** / **Duplikat** for
+  creating characters from scratch with inline validation, **Buat dengan AI** for a DeepSeek draft, visual attributes
+  including kacamata / jenggot-brewok / celemek / topi caping / celana pendek, and a **Suara karakter** panel with
+  actor/provider/Gemini voice + acting-style override and a *Coba suara* preview), *Lokasi* (prompt → flags → live
+  Player preview of the real set), *Naskah* (cast, three action selects per player, positions, stall + knock time,
   twist toggle + character/action/time, a *Dialog* list of speaker/time/tone/text rows → Player preview → save → a
-  copyable render command). Previews are the real composition, not mockups.
+  copyable render command), *Setting* (active voice style + actor voice table and tone directions, Classai Router /
+  DeepSeek AI integration + connection test, key status). Previews are the real composition, not mockups.
+- **Named voice + audio styles** (`templates/audio/voice_styles.json`): a style locks the TTS provider policy, Gemini
+  model (`gemini-3.8-flash-lite-tts` in `natural`), per-actor Gemini voice + base acting style + light EQ, the tone
+  directions, `max_pause`, dialogue level (`dlg_level`) and sidechain ducking (`duck_db`). `active` chooses the style
+  every render uses; `STUDIO_VOICE_STYLE` or `studio_score.py --style <id>` overrides it for one run, and *Setting →
+  Pakai* rewrites `active`. A character document can still override its profile per character
+  (`"voice": {"actor": "nenek", "provider": "gemini", "gemini": {"voice": "id-id-tutor-1", "style": "calm, warm"}, "rate": 10}`);
+  precedence is actor preset → active style actor → character `voice` fields → `GEMINI_VOICE_<ACTOR>` env (only when the
+  character did not set a Gemini voice). `templates/audio/studio_voice.py` exposes `catalog` / `info` / `preview` to the
+  dashboard so *Suara karakter* shows the resolved profile and synthesizes a short preview with the same cache.
+- **AI integration (optional).** *Setting → Integrasi AI* stores `CLASSAI_BASE_URL` (default
+  `https://router.classai.id/v1`), `CLASSAI_MODEL` (default `deepseek-v4.1-flash`) and `CLASSAI_API_KEY` in the
+  git-ignored `.env.local`; the browser only receives `keySet` and a masked tail. *Tes koneksi* calls
+  `/chat/completions`; *Karakter → Buat dengan AI* asks the model for a constrained JSON sheet (name, role, build,
+  seed, outfit colours, hat, optional voice), which the server validates and merges over the offline rule parser's
+  draft — unknown or unsupported requests are reported in `unsupported` instead of being invented. Without a key the
+  button shows a clear error and *Baca prompt* remains the offline path.
 - **Offline prompt parser** (`src/studio/parse.ts`): Indonesian keywords → canonical spec. It reads roles, garments,
   colours, headwear, skin, place kind, time of day and set dressing, and returns whatever it did not understand in
   `unsupported` so the UI can show it instead of dropping it. No network call and no model. For scripts it reads the
@@ -266,18 +286,18 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
 - **Spoken dialogue + captions.** When the script has `dialog` lines, the same script voices them. With
   `GEMINI_API_KEY` set (put it in `.env.local`, which is git-ignored; see `.env.example`) it uses **Google Gemini TTS**
   through the REST `generateContent` endpoint with a `speech_metadata.style` direction per line — one whole-line
-  synthesis, so Gemini's own intonation and acting survive. Every cast role maps to its own Indonesian voice in
-  `VOICE_ACTORS[...]["gemini"]`: Bu Dwi `id-id-podcaster-2`, Bu Susi `id-id-storyteller-1`, Joko `voice_txizqu7q7dyx`
-  via `GEMINI_VOICE_ANAK` (a Voice-design id of this project; falls back to `id-id-assistant-1`), pemudi
-  `id-id-storyteller-1`, nenek/wanita `id-id-tutor-1`, bapak `id-id-podcaster-1`, kakek `id-id-podcaster-3`, pria
-  `id-id-assistant-1`. Only a light EQ is applied (no pitch/formant shift or saturation). `TONE_STYLE` appends the
-  line's tone to the actor's base style (`jual` upbeat salesy, `kesal` scolding, `usil` mischievous, `takut` nervous,
-  `kaget` shocked; `biasa` leaves the base style alone). Each line is cached by hash of model+voice+style+text as
-  `g-<hash>.wav` under `public/library/audio/voice/` (git-ignored). Free-tier limits: `gemini-3.8-flash-tts` is the
-  default model (10 requests/day); `GEMINI_TTS_MODEL=gemini-3.8-flash-lite-tts` switches to the lite model's separate
-  quota. Calls are paced `GEMINI_TTS_MIN_GAP` seconds apart (default 21 s, ~3 RPM), and a daily-quota 429 stops the
-  batch at once while already-cached lines stay reusable. Silences longer than `GEMINI_TTS_MAX_PAUSE` (0.30 s) inside
-  a line are tightened, and an optional per-line `tempo` (default 1.0) applies ffmpeg `atempo` at decode time — pitch
+  synthesis, so Gemini's own intonation and acting survive. Every cast role maps to its own Indonesian voice in the
+  active style (`voice_styles.json` → `styles.natural.actors`): Bu Dwi (`muslimah`) `id-id-podcaster-2`, Bu Susi
+  (`ibu`) `id-id-storyteller-1`, Joko (`anak`) `voice_txizqu7q7dyx` (a Voice-design id of this project; falls back to
+  `id-id-assistant-1`), pemudi `id-id-storyteller-1`, nenek/wanita `id-id-tutor-1`, bapak `id-id-podcaster-1`, kakek
+  `id-id-podcaster-3`, pria `id-id-assistant-1`; the model is `gemini-3.8-flash-lite-tts`. Only a light EQ is applied
+  (no pitch/formant shift or saturation). The style's `tone_style` appends the line's tone to the actor's base style
+  (`jual` upbeat salesy, `kesal` scolding, `usil` mischievous, `takut` nervous, `kaget` shocked; `biasa` leaves the
+  base style alone). Each line is cached by hash of model+voice+style+text as `g-<hash>.wav` under
+  `public/library/audio/voice/` (git-ignored). Calls are paced `GEMINI_TTS_MIN_GAP` seconds apart (default 21 s,
+  ~3 RPM), and a daily-quota 429 stops the batch at once while already-cached lines stay reusable. Silences longer
+  than the style's `max_pause` (0.30 s; `GEMINI_TTS_MAX_PAUSE` overrides) inside a line are tightened, and an optional
+  per-line `tempo` (default 1.0) applies ffmpeg `atempo` at decode time — pitch
   and timbre stay, only the pacing changes. `STUDIO_TTS=auto` (default) picks Gemini when the key is present; no key or
   `STUDIO_TTS=edge` uses the **edge-tts fallback**: Microsoft's two Indonesian neural voices (`pip install edge-tts`;
   only `id-ID-GadisNeural` and `id-ID-ArdiNeural` exist), built into per-character **actor chains** — TTS rate/pitch,
@@ -306,8 +326,12 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   dashboard Player plays it too. The dev API's `/api/film` runs the score script on save (so the preview has sound) and
   returns `audio` / `scoreError`; `/api/library` lists which scripts already have a WAV. Without `audio` the film stays
   silent.
-- **The dev API** (`vite.config.ts`, `studio-library` plugin) lists/saves/deletes documents and writes the film payload
-  (`public/library/films/<id>.json`, git-ignored). It seeds the library on first run from `templates/studio/seed.ts`.
+- **The dev API** (`vite.config.ts`, `studio-library` plugin) lists/saves/deletes documents (characters are validated
+  before saving) and writes the film payload (`public/library/films/<id>.json`, git-ignored). It also serves the
+  Setting tab (`GET /api/settings`, `POST /api/settings/ai`, `POST /api/settings/voice-style`), the optional AI calls
+  (`POST /api/ai/test`, `POST /api/ai/character`) and character voice previews (`POST /api/voice/info`,
+  `POST /api/voice/preview`, WAVs under git-ignored `public/library/audio/voice/`). It seeds the library on first run
+  from `templates/studio/seed.ts`.
 - **Render:** copy the command from *Naskah*, or
 
   ```powershell

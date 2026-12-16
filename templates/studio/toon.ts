@@ -24,6 +24,12 @@ export type Outfit = {
   batik?: string;
   /** knee-length trousers: the lower leg is drawn as skin under the shorts (kampung pack) */
   shorts?: boolean;
+  /** wire-frame glasses drawn over the eyes (kampung pack) */
+  glasses?: boolean;
+  /** full beard colour around the jaw; moustache is separate (kampung pack) */
+  beard?: string;
+  /** apron colour worn over the torso / dress (kampung pack) */
+  apron?: string;
 };
 type P2 = [number, number];
 
@@ -316,7 +322,7 @@ const mouth = (p: Pen, kind: MouthK, mx: number, my: number, u: number, k = 1) =
 /** face v2 (front / 3-4). u = 1 % of the head path width W. Eyes 26u apart on the centre line, brows 20u up, mouth 20u
  *  down, everything slid toward the facing side. No blush, no catchlights. */
 const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing: number, look: number, lid: number, brim: boolean,
-  skin: string, moustache?: string, stout = false) => {
+  skin: string, moustache?: string, stout = false, glasses = false, beard?: string) => {
   const u = W / 100, F = FACE[expr], fx = cx + 7 * u * facing;
   const ex = (F.eye[0] === "shock" ? 12 : 13) * u, ey = cy;
   for (const side of [-1, 1]) {
@@ -328,14 +334,34 @@ const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing
     else taper(p, [x - side * 8.5 * u, by + dI * u], [x + side * 8.5 * u, by + dO * u], 5 * u, 2.5 * u);
   }
   const mx = cx + 8 * u * facing, my = cy + 20 * u;
+  if (beard) {
+    // jaw + chin beard with a gap around the mouth: sideburns down both cheeks, chin below the lower lip
+    const bc = cx + 5 * u * facing;
+    p.poly([[bc - 31 * u, cy + 4 * u], [bc - 33 * u, cy + 24 * u], [bc - 23 * u, cy + 40 * u], [bc - 5 * u, cy + 48 * u],
+      [bc + 15 * u, cy + 45 * u], [bc + 30 * u, cy + 28 * u], [bc + 32 * u, cy + 4 * u],
+      [bc + 21 * u, cy + 19 * u], [bc + 19 * u, cy + 28 * u], [bc + 8 * u, cy + 30 * u], [bc - 6 * u, cy + 30 * u],
+      [bc - 19 * u, cy + 27 * u], [bc - 21 * u, cy + 19 * u]], beard, 2.6 * u);
+    for (const s of [-1, 1]) p.stroke([[bc + s * 14 * u, cy + 33 * u], [bc + s * 19 * u, cy + 40 * u]], 1.3 * u, mul(beard, [0.62, 0.62, 0.7]));
+  }
   mouth(p, F.mouth, mx, my, u);
   if (moustache) for (const s of [-1, 1])
     taper(p, [mx + s * 1.5 * u, cy + 12.5 * u], [mx + s * (stout ? 19 : 15) * u, cy + (stout ? 10.5 : 15) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, moustache);
+  if (glasses) {
+    for (const side of [-1, 1]) {
+      const x = fx + side * ex;
+      p.poly(rrect(x - 12.5 * u, ey - 9.5 * u, x + 12.5 * u, ey + 9.5 * u, 4 * u, 5), "rgba(190,225,245,0.16)", 2.2 * u);
+      p.poly(rrect(x - 9.5 * u, ey - 6.5 * u, x + 9.5 * u, ey + 6.5 * u, 3 * u, 4), null, 1.1 * u);
+    }
+    p.stroke([[fx - ex + 12.5 * u, ey], [fx + ex - 12.5 * u, ey]], 2.2 * u);
+    p.stroke([[fx - ex - 12.5 * u, ey - 1 * u], [cx - 42 * u, ey - 3 * u]], 2.2 * u);
+    p.stroke([[fx + ex + 12.5 * u, ey - 1 * u], [cx + 42 * u, ey - 3 * u]], 2.2 * u);
+  }
   if (expr === "nervous") p.ell(cx + 40 * u * (facing || 1), cy - 22 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
 };
 
 /** profile face (facing screen-right): one eye, brow, nose tick, mouth near the front edge; no skin bump nose, no ear */
-const faceSide = (p: Pen, hx: number, hy: number, W: number, expr: Expr, lid: number, brim: boolean, skin: string, moustache?: string, stout = false) => {
+const faceSide = (p: Pen, hx: number, hy: number, W: number, expr: Expr, lid: number, brim: boolean, skin: string, moustache?: string,
+  stout = false, glasses = false, beard?: string) => {
   const u = W / 100, F = FACE[expr], ex = hx + 27 * u, ey = hy;
   const kind = eyeKind(F.eye[1], lid);
   eye(p, kind, ex, ey, u, 1, 0.6, skin);
@@ -343,8 +369,17 @@ const faceSide = (p: Pen, hx: number, hy: number, W: number, expr: Expr, lid: nu
   if (kind === "shock" || kind === "shockHalf") p.arc(ex, by - 6 * u, 9 * u, 3 * u, 200, 340, 4 * u);
   else taper(p, [ex + 8 * u, by + dI * u], [ex - 7 * u, by - u + dO * u], 5 * u, 2.5 * u);
   p.stroke([[hx + 44 * u, hy + 4 * u], [hx + 47.5 * u, hy + 9 * u], [hx + 43 * u, hy + 10 * u]], 3 * u);
+  if (beard) {
+    p.poly([[hx + 2 * u, hy + 6 * u], [hx - 2 * u, hy + 24 * u], [hx + 8 * u, hy + 39 * u], [hx + 28 * u, hy + 45 * u],
+      [hx + 43 * u, hy + 36 * u], [hx + 46 * u, hy + 22 * u], [hx + 42 * u, hy + 27 * u], [hx + 30 * u, hy + 30 * u],
+      [hx + 18 * u, hy + 28 * u], [hx + 14 * u, hy + 14 * u]], beard, 2.6 * u);
+  }
   mouth(p, F.mouth, hx + 33 * u, hy + 21 * u, u, 0.62);
   if (moustache) taper(p, [hx + 41 * u, hy + 13.5 * u], [hx + 25 * u, hy + (stout ? 11.5 : 16) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, moustache);
+  if (glasses) {
+    p.poly(rrect(ex - 11 * u, ey - 9.5 * u, ex + 14 * u, ey + 9.5 * u, 4 * u, 5), "rgba(190,225,245,0.16)", 2.2 * u);
+    p.stroke([[ex - 11 * u, ey - 1 * u], [ex - 34 * u, ey - 4 * u]], 2.2 * u);
+  }
   if (expr === "nervous") p.ell(hx - 30 * u, hy - 24 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
 };
 
@@ -430,6 +465,17 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
     p.poly(body, null, ow);
     const [bx, by] = R([[cx, yb + 1 * u]])[0];
     p.ell(bx, by, 0.45 * W, 0.05 * HH, "#1d1b22", ow, 0, 360, (a * 180) / Math.PI);
+  } else if (o.hat === "caping") {
+    // conical woven straw hat: wide curved rim, apex above the crown, a few weave strokes
+    const col = o.cap ?? "#c8a35a", yb = crown + 0.10 * HH, wb = 0.72 * W, ht = 0.75 * HH;
+    const rim: P2[] = [];
+    for (let i = 0; i <= 8; i++) { const t = i / 8; rim.push([cx + wb * (2 * t - 1), yb + 5 * u * (1 - (2 * t - 1) ** 2)]); }
+    const body = R([...rim, [cx + wb * 0.52, yb - 0.58 * ht], [cx, yb - ht], [cx - wb * 0.52, yb - 0.58 * ht]]);
+    p.shadedFill(body, col, mul(col, SH_FELT), light, wb * 0.7, 0.4);
+    if (!side) for (const k of [-0.55, -0.2, 0, 0.2, 0.55])
+      p.stroke(R([[cx + k * 0.12 * wb, yb - ht + 3 * u], [cx + k * wb, yb - 0.5 * u]]) as P2[], 1.3 * u, shade(col, 0.72));
+    p.poly(body, null, ow);
+    p.stroke(R(rim) as P2[], 2.6 * u, shade(col, 0.8));
   } else if (o.hat === "bonnet") {
     const rim = o.hijab ? shade(o.hijab, 0.86) : BONNET_BRIM;
     const [bx, by] = R([[cx + (side ? 6 * u : 0), crown + 0.16 * HH]])[0];
@@ -653,6 +699,16 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     if (o.sash) { const s = facing || 1; p.poly([[tcx + s * 0.55 * T.a, torsoBot - 0.3 * HH], [tcx + s * 0.75 * T.a, torsoBot + 0.05 * HH], [tcx + s * 0.45 * T.a, torsoBot + 0.02 * HH]], o.sash, 1.6 * u); }
     p.inkRing(tp, ow, thick);
   }
+  if (o.apron) {
+    // tied waist apron over the shirt or dress (celeme/kain) — kampung pack
+    const ac = tcx + 2 * u * facing, top = dress ? chin + 0.42 * HH : chin + 0.30 * HH, bot = dress ? sole - 0.52 * HH : torsoBot - 0.02 * HH;
+    const hw0 = 0.42 * T.a, hw1 = 0.52 * T.a;
+    const ap: P2[] = [[ac - hw0, top], [ac + hw0, top], [ac + hw1, bot - 0.08 * HH], [ac + hw1 * 0.9, bot], [ac - hw1 * 0.9, bot], [ac - hw1, bot - 0.08 * HH]];
+    p.gradFill(ap, o.apron, mul(o.apron, SH_CLOTH), light);
+    p.poly(ap, null, 2.2 * u);
+    p.band([[ac - hw0 * 1.25, top + 4 * u], [ac + hw0 * 1.25, top + 4 * u]], shade(o.apron, 0.78), 4.2 * u, 1.5 * u);
+    p.poly(rrect(ac - 0.2 * T.a, top + 0.16 * HH, ac + 0.2 * T.a, top + 0.16 * HH + 0.2 * HH, 3 * u, 4), shade(o.apron, 0.86), 1.6 * u);
+  }
   // a long garment is drawn over the arms, so hanging sleeves go on top of it (otherwise they vanish)
   if (dress) for (const a of arms) if (!a.front) drawArm(a);
   // in front of the body: hands holding props
@@ -701,7 +757,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   p.inkRing(hp, ow, thick);
   hatOn(p, o, hp, H, 300, hc, light, seed, facing, false);
   const brim = !!o.hat && o.hat !== "hair" && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "peci";
-  faceFront(p, 300, hc, W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout");
+  faceFront(p, 300, hc, W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", !!o.glasses, o.beard);
   p.rot = null;
 };
 
@@ -814,6 +870,7 @@ export const bodySide = (p: Pen, o: Outfit, opts: SideOpts) => {
       for (let i = -5; i <= 5; i++) p.stroke([[tcx + i * 0.18 * T.a, chin - 0.02 * HH], [tcx + (i + 2.2) * 0.18 * T.a, torsoBot + 0.02 * HH]], 1.4 * u, o.batik);
       for (let r = 0; r < 3; r++) for (let c = -2; c <= 2; c++) p.dot(tcx + c * 0.32 * T.a + (r % 2 ? 0.16 * T.a : 0), chin + (0.26 + r * 0.3) * HH, 1.3 * u, o.batik);
     }
+    if (o.apron) p.poly([[tcx + 0.02 * T.a, chin + 0.28 * HH], [tcx + 1.05 * T.a, chin + 0.28 * HH], [tcx + 1.05 * T.a, torsoBot + 0.04 * HH], [tcx + 0.02 * T.a, torsoBot + 0.04 * HH]], o.apron, 1.8 * u);
   });
   p.inkRing(tp, ow, thick);
   if (rifle) {
@@ -829,7 +886,7 @@ export const bodySide = (p: Pen, o: Outfit, opts: SideOpts) => {
   p.inkRing(hp, ow, thick);
   hatOn(p, o, hp, H, hx, hc, light, seed, 1, true);
   const brim = !!o.hat && o.hat !== "hair" && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "peci";
-  faceSide(p, hx, hc, W, expr, lid, brim, skin, o.moustache, o.build === "stout");
+  faceSide(p, hx, hc, W, expr, lid, brim, skin, o.moustache, o.build === "stout", !!o.glasses, o.beard);
   p.rot = null;
 };
 

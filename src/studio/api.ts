@@ -38,3 +38,52 @@ export const deleteDoc = (kind: LibKind, id: string) =>
   call<{ deleted: string }>(`/api/library/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const prepareFilm = (scriptId: string) => call<FilmJob>("/api/film", json({ id: scriptId }));
+
+// ---------------- Setting menu: voice style + AI integration ----------------
+export type VoiceStyleInfo = { id: string; label: string; description: string; active: boolean; model: string; provider: string };
+export type VoiceActorInfo = {
+  key: string; label: string; role: string; voice: string; style: string; model: string;
+  edgeVoice: string; edgeRate: string; edgePitch: string;
+};
+export type VoiceCatalog = {
+  error?: string;
+  style: string; styleLabel: string; description: string;
+  provider: "gemini" | "edge" | string; note: string; model: string;
+  styles: VoiceStyleInfo[]; actors: VoiceActorInfo[]; tones: Record<string, string>;
+  geminiKey: boolean;
+  envOverrides?: { model: string; style: string; tts: string; maxPause: string };
+};
+export type AiSettings = {
+  provider: string; baseUrl: string; model: string; keySet: boolean; keyMask: string;
+  defaults: { baseUrl: string; model: string }; endpointDocs: string;
+  geminiKeySet: boolean; geminiModelEnv: string; voiceStyleEnv: string; envFile: string;
+};
+export type SettingsResponse = { ai: AiSettings; voice: VoiceCatalog };
+export type AiTestResult = { ok: boolean; model: string; reply: string; latencyMs: number; baseUrl: string };
+export type AiCharacterResult = { draft: CharacterSpec; model: string; latencyMs: number };
+
+export type VoiceProfileInfo = {
+  style: string; styleLabel: string; provider: "gemini" | "edge" | string;
+  actorKey: string; actorLabel: string; autoActor: boolean;
+  gemini: { voice: string; style: string; actorStyle: string; effectiveStyle: string; model: string };
+  edge: { voice: string; rate: string; pitch: string };
+  override: { voice: boolean; style: boolean; actor: boolean; provider: boolean };
+  tone: string;
+};
+export type VoicePreviewResult = {
+  ok: boolean; url: string; dur: number; provider: string; actorKey: string; actorLabel: string;
+  voice: string; style: string; tone: string; warn?: string;
+};
+
+export const getSettings = () => call<SettingsResponse>("/api/settings");
+export const saveAiSettings = (body: { baseUrl?: string; model?: string; apiKey?: string }) =>
+  call<{ saved: string[]; ai: AiSettings }>("/api/settings/ai", json(body));
+export const setActiveVoiceStyle = (style: string) =>
+  call<{ active: string; voice: VoiceCatalog }>("/api/settings/voice-style", json({ style }));
+export const testAI = (body: { baseUrl?: string; model?: string; apiKey?: string } = {}) =>
+  call<AiTestResult>("/api/ai/test", json(body));
+export const aiCharacter = (prompt: string) => call<AiCharacterResult>("/api/ai/character", json({ prompt }));
+export const getVoiceInfo = (character: CharacterSpec, tone: string) =>
+  call<VoiceProfileInfo>("/api/voice/info", json({ character, tone }));
+export const previewVoice = (character: CharacterSpec, tone: string, text: string) =>
+  call<VoicePreviewResult>("/api/voice/preview", json({ character, tone, text }));

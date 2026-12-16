@@ -7,10 +7,11 @@ import type { Library } from "./studio/api";
 import { Karakter } from "./studio/Karakter";
 import { Lokasi } from "./studio/Lokasi";
 import { Naskah } from "./studio/Naskah";
+import { Setting } from "./studio/Setting";
 
-type Tab = "karakter" | "lokasi" | "naskah";
+type Tab = "karakter" | "lokasi" | "naskah" | "setting";
 
-const TABS: [Tab, string][] = [["karakter", "Karakter"], ["lokasi", "Lokasi"], ["naskah", "Naskah"]];
+const TABS: [Tab, string][] = [["karakter", "Karakter"], ["lokasi", "Lokasi"], ["naskah", "Naskah"], ["setting", "Setting"]];
 
 export function App() {
   const [lib, setLib] = useState<Library | null>(null);
@@ -54,8 +55,10 @@ export function App() {
           <Karakter lib={lib} reload={reload} />
         ) : tab === "lokasi" ? (
           <Lokasi lib={lib} reload={reload} />
-        ) : (
+        ) : tab === "naskah" ? (
           <Naskah lib={lib} reload={reload} />
+        ) : (
+          <Setting />
         )}
       </main>
     </div>

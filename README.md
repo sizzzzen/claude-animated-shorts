@@ -63,9 +63,9 @@ npm run score:kampung  # 15 s gamelan-flavoured cue in D (suling, bonang, kendan
 npm run render:kampung # out/bridge/kampung_full.mp4 (1080x1920, 450 f)
 ```
 
-Studio Kampung (dashboard `npm run dev` → *Karakter / Lokasi / Naskah*) renders scored films with auto-captioned
-comedy dialogue and a distinct Indonesian voice per character (Bu Dwi, Bu Susi and Joko each have their own voice and
-tone direction):
+Studio Kampung (dashboard `npm run dev` → *Karakter / Lokasi / Naskah / Setting*) renders scored films with
+auto-captioned comedy dialogue and a distinct Indonesian voice per character (Bu Dwi, Bu Susi and Joko each have their
+own voice and tone direction):
 
 ```bash
 # optional: natural Gemini TTS voices (free tier) — copy .env.example to .env.local and set GEMINI_API_KEY
@@ -74,13 +74,20 @@ npm run score:studio -- lapak-ayam-bu-dwi   # score + SFX + dialogue → public/
 npm run render:studio -- lapak-ayam-bu-dwi  # out/naskah/lapak-ayam-bu-dwi.mp4 (add --no-voice to skip TTS)
 ```
 
-With `GEMINI_API_KEY` set, dialogue uses Gemini TTS (`STUDIO_TTS=auto`, the default, or `gemini`); without it, or with
-`STUDIO_TTS=edge`, it falls back to `edge-tts`. `.env.example` lists the knobs (`GEMINI_TTS_MODEL`, e.g.
-`gemini-3.8-flash-lite-tts` for its separate free quota, `GEMINI_VOICE_<ACTOR>`, pacing). Each synthesized line is
-cached under `public/library/audio/voice/` (git-ignored), and the scorer stores the measured length in `dialog[].dur`
-so captions follow the voice. If no provider can synthesize a line (missing key/package or offline on a cache miss) it
-is skipped with a warning and the score still renders. See `docs/NEW_STORY.md` §9 for voice casting, tone styles,
-ducking and caption rules.
+Voice and audio settings are locked in a named render style (`templates/audio/voice_styles.json`, active `natural`:
+Gemini `gemini-3.8-flash-lite-tts`, the per-actor Indonesian voices, acting style, tone directions and mix). Every
+render uses the active style, so the approved sound stays consistent; switch or inspect styles in the dashboard's
+**Setting** tab, and add new styles under `styles` in that JSON. With `GEMINI_API_KEY` set, dialogue uses Gemini TTS
+(`STUDIO_TTS=auto`, the default, or `gemini`); without it, or with `STUDIO_TTS=edge`, it falls back to `edge-tts`.
+Each synthesized line is cached under `public/library/audio/voice/` (git-ignored), and the scorer stores the measured
+length in `dialog[].dur` so captions follow the voice. If no provider can synthesize a line (missing key/package or
+offline on a cache miss) it is skipped with a warning and the score still renders.
+
+The **Setting** tab also stores an optional **Classai Router** key for DeepSeek (`deepseek-v4.1-flash`) in `.env.local`
+and tests the connection; with it, **Karakter → Buat dengan AI** drafts a character from a sentence (the offline
+rule-based *Baca prompt* always works without a key). **Karakter** can also create/duplicate characters, set visual
+attributes (kacamata, jenggot/brewok, celemek, topi caping, …) and override a character's voice with a *Coba suara*
+preview. See `docs/NEW_STORY.md` §9 for voice casting, tone styles, ducking and caption rules.
 
 `docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
 

@@ -107,6 +107,7 @@ python3 templates/scripts/sbs_sheet.py out/bridge/compare.jpg \
 ```
 
 ### Step 4: Generate Voice & Mix Procedural Audio
+0. For Studio Kampung films (`npm run score:studio -- <id>` / `npm run render:studio -- <id>`), copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` for natural Gemini TTS (free tier; without it the scorer falls back to `edge-tts`, or `STUDIO_TTS=edge` forces that). The model, per-actor Indonesian voices, acting direction, tone styles and dialogue mix come from the active named style in `templates/audio/voice_styles.json` (default `natural`) — manage it, the Classai/DeepSeek AI key and the voice-style table from the dashboard's **Setting** tab (`npm run dev`). See `docs/NEW_STORY.md` §9.
 1. Place narration `voice.wav` and aligned `words.json` in a `voice/` folder next to `audio/` (e.g., `templates/voice/voice.wav` and `templates/voice/words.json`, or copy `templates/audio/` and `voice/` together into your working project directory):
    - `mix.py` reads `../voice/voice.wav` and `../voice/words.json` relative to `mix.py` and writes `mix.wav`, `stem_voice.wav`, `stem_music.wav`, `stem_sfx.wav`, and `cues.md` into its own folder.
 2. Ensure `timeline.py` matches your finalized `story.ts` timings.
