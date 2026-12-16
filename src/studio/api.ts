@@ -1,6 +1,6 @@
 // Tiny client for the dev library API (vite.config.ts). Every document the dashboard saves is a file in
 // public/library/<kind>/<id>.json, so the render CLI and the dashboard never drift apart.
-import type { CharacterSpec, LibKind, LocationSpec, ScriptSpec } from "../../templates/studio/spec";
+import type { AttributeRequest, CharacterSpec, LibKind, LocationSpec, ScriptSpec } from "../../templates/studio/spec";
 
 export type Library = {
   characters: CharacterSpec[]; locations: LocationSpec[]; scripts: ScriptSpec[];
@@ -61,6 +61,13 @@ export type AiSettings = {
 export type SettingsResponse = { ai: AiSettings; voice: VoiceCatalog };
 export type AiTestResult = { ok: boolean; model: string; reply: string; latencyMs: number; baseUrl: string };
 export type AiCharacterResult = { draft: CharacterSpec; model: string; latencyMs: number };
+export type AttributeProposeResult = {
+  request: AttributeRequest;
+  model: string;
+  latencyMs: number;
+  /** repo-relative path of the saved brief (public/library/attribute-requests/<id>.json) */
+  saved: string;
+};
 
 export type VoiceProfileInfo = {
   style: string; styleLabel: string; provider: "gemini" | "edge" | string;
@@ -83,6 +90,9 @@ export const setActiveVoiceStyle = (style: string) =>
 export const testAI = (body: { baseUrl?: string; model?: string; apiKey?: string } = {}) =>
   call<AiTestResult>("/api/ai/test", json(body));
 export const aiCharacter = (prompt: string) => call<AiCharacterResult>("/api/ai/character", json({ prompt }));
+export const proposeAttribute = (body: {
+  prompt: string; unsupported: string[]; characterName?: string; role?: string;
+}) => call<AttributeProposeResult>("/api/attributes/propose", json(body));
 export const getVoiceInfo = (character: CharacterSpec, tone: string) =>
   call<VoiceProfileInfo>("/api/voice/info", json({ character, tone }));
 export const previewVoice = (character: CharacterSpec, tone: string, text: string) =>

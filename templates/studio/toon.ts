@@ -30,6 +30,8 @@ export type Outfit = {
   beard?: string;
   /** apron colour worn over the torso / dress (kampung pack) */
   apron?: string;
+  /** crown colour: a jewelled band with five points sitting on top of the head, over any hat (kampung pack) */
+  crown?: string;
 };
 type P2 = [number, number];
 
@@ -394,7 +396,7 @@ const hatBehind = (p: Pen, o: Outfit, H: Blob, cx: number, hc: number, light: nu
   p.inkRing(bb, ow * 0.85, thick);
 };
 
-const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, light: number, seed: number, facing: number, side: boolean) => {
+  const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, light: number, seed: number, facing: number, side: boolean) => {
   const W = 2 * H.a, HH = 2 * H.b, u = W / 100, crown = hc - H.b, ow = 0.85 * 5 * u;
   const a = H.rot + rad(4 * (rnd(seed, 20) - 0.5)); // tilt with the head, +-2 deg extra
   const R = (pts: P2[]) => rotPts(pts, a, cx, hc);
@@ -483,6 +485,43 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
     p.arc(bx, by, 0.5 * W + 3.5 * u, 0.2 * HH + 3.5 * u, 200, 340, 1.2 * u);
     const cy = hc + H.b * 0.98;
     p.stroke([[cx - 14 * u, cy - 4 * u], [cx, cy + 2 * u], [cx + 14 * u, cy - 4 * u]], 2 * u, rim);
+  }
+  // a crown goes on last, over any hat: a jewelled band following the skull with five points and a ruby on the brow
+  if (o.crown) {
+    const col = o.crown, gem = "#b03a48", y0 = crown + 0.10 * HH, y1 = crown + 0.34 * HH;
+    const f = side ? 0.62 : 1, n = side ? 3 : 5, half = 0.56 * W * f, cy0 = hc - 0.72 * H.b;
+    // band: the head silhouette between y0 and y1, outlined along its own arc
+    const arc: P2[] = [];
+    for (let i = 0; i <= 12; i++) { // upper edge, left to right
+      const x = cx - half + (2 * half * i) / 12;
+      arc.push([x, Math.min(y0, cy0 + 0.62 * H.b * Math.sqrt(Math.max(0, 1 - ((x - cx) / (0.96 * H.a)) ** 2)))]);
+    }
+    for (let i = 12; i >= 0; i--) { // lower rim, right to left
+      const x = cx - half + (2 * half * i) / 12;
+      arc.push([x, Math.max(y1, cy0 + 0.62 * H.b * Math.sqrt(Math.max(0, 1 - ((x - cx) / (0.96 * H.a)) ** 2)))]);
+    }
+    p.shadedFill(R(arc), col, mul(col, SH_FELT), light, half, 0.35);
+    p.poly(R(arc), null, ow);
+    // points as one silhouette so the ink outline runs around the whole crown
+    const by = y0 + 1 * u, sil: P2[] = [[cx - half, by], [cx, y0 - 0.30 * HH], [cx + half, by]];
+    const step = (2 * half) / n, tips: P2[] = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const t = -1 + (2 * (i + 0.5)) / n, tx = cx + t * half * 0.9;
+      const ty = by - (0.22 + 0.10 * (1 - Math.abs(t))) * HH;
+      tips.push([tx, ty]);
+      sil.push([tx + step * 0.5, by], [tx, ty], [tx - step * 0.5, by]);
+    }
+    p.shadedFill(R(sil), col, mul(col, SH_FELT), light, half, 0.35);
+    p.poly(R(sil), null, ow);
+    for (const t of tips) p.ell(...R([t])[0], 3.2 * u, 3.2 * u, col, 1.4 * u); // bead on each tip
+    if (side) { // one jewelled band plate, facing the viewer
+      const [sx, sy] = R([[cx + 16 * u, (y0 + y1) / 2]])[0];
+      p.poly([[sx - 5 * u, sy], [sx, sy - 5 * u], [sx + 5 * u, sy], [sx, sy + 5 * u]], gem, 1.4 * u);
+    } else {
+      const [gx, gy] = R([[cx, (y0 + y1) / 2 + 1 * u]])[0];
+      p.ell(gx, gy, 8 * u, 7 * u, gem, 1.8 * u);
+      p.ell(gx - 2 * u, gy - 2 * u, 2.4 * u, 2 * u, mix(gem, WHITE, 0.55), 0);
+    }
   }
 };
 

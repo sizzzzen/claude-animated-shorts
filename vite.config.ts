@@ -7,7 +7,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { SEED_CHARACTERS, SEED_LOCATIONS, SEED_SCRIPTS } from "./templates/studio/seed";
 import { ROLE_PRESETS } from "./templates/studio/spec";
-import type { CharacterSpec, CharacterVoice, FilmProps, LocationSpec, Outfit, ScriptSpec } from "./templates/studio/spec";
+import type {
+  AttributeProposal, AttributeRequest, CharacterSpec, CharacterVoice, FilmProps, LocationSpec, Outfit, ScriptSpec,
+} from "./templates/studio/spec";
 import { parseCharacter } from "./src/studio/parse";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -78,6 +80,7 @@ const filmCommand = (id: string) =>
 const ENV_FILE = path.join(ROOT, ".env.local");
 const STYLE_FILE = path.join(ROOT, "templates", "audio", "voice_styles.json");
 const VOICE_DIR = path.join(LIB, "audio", "voice");
+const ATTR_DIR = path.join(LIB, "attribute-requests");
 const AI_DEFAULTS = { baseUrl: "https://router.classai.id/v1", model: "deepseek-v4.1-flash" };
 
 const readEnvLocal = (): Record<string, string> => {
@@ -273,7 +276,7 @@ const characterFromAI = (prompt: string, rawText: string) => {
     else if (typeof o.hat === "string" && AI_HATS.includes(o.hat)) outfit.hat = o.hat;
     else if (o.hat !== undefined) notes.push(`topi "${String(o.hat)}" tidak didukung`);
   }
-  for (const k of ["dress", "batik", "moustache", "beard", "apron"] as const) {
+  for (const k of ["dress", "batik", "moustache", "beard", "apron", "crown"] as const) {
     if (!(k in o)) continue;
     const v = hexOr(o[k]);
     if (v) (outfit as unknown as Record<string, string | undefined>)[k] = v;
@@ -311,7 +314,14 @@ const characterFromAI = (prompt: string, rawText: string) => {
     name = `${honor[1]} ${first}`.slice(0, 40);
   }
   const aiNote = strOr(obj.notes, 240);
-  if (aiNote) notes.push(aiNote);
+  // models sometimes answer "tidak ada permintaan khusus" or explain what WAS mapped in `notes`; neither is an
+  // unsupported attribute, and the second one even hides real ones behind a false "belum dipahami" warning
+  const metaNote = !aiNote
+    || /^(tidak|tak)\s+ada\b/i.test(aiNote)
+    || /^none\b/i.test(aiNote)
+    || /^(semua|seluruh)\b.*\b(didukung|dipahami|bisa|tertangani)\b/i.test(aiNote)
+    || /\b(didukung|dipetakan ke|sudah diisi|dikenali|diwakili|digambar)\b/i.test(aiNote);
+  if (aiNote && !metaNote) notes.push(aiNote);
   const unsupported = Array.from(new Set([...(base.unsupported ?? []), ...notes])).slice(0, 8);
   const draft: CharacterSpec = {
     id: "", name, role, prompt: strOr(obj.prompt, 400) || base.prompt, outfit, seed, scale,
@@ -321,7 +331,10 @@ const characterFromAI = (prompt: string, rawText: string) => {
   return draft;
 };
 
-const AI_SYSTEM = `Kamu adalah perancang karakter untuk "Studio Kampung", film kartun 2D Indonesia.
+// `notes` hanya untuk hal yang TIDAK bisa digambar; jangan menjelaskan yang sudah dipetakan (isi "tidak ada" bila
+// semuanya tertangani) dan jangan menyalin ulang daftar "belum dipahami".
+const AI_SYSTEM = `
+Kamu adalah perancang karakter untuk "Studio Kampung", film kartun 2D Indonesia.
 Karakter digambar oleh mesin tetap (toon.ts) dengan atribut terbatas di bawah. Jangan mengarang atribut di luar daftar.
 Balas HANYA satu objek JSON valid (tanpa teks lain) dengan bentuk:
 {
@@ -345,6 +358,7 @@ Balas HANYA satu objek JSON valid (tanpa teks lain) dengan bentuk:
     "moustache": "#rrggbb"|null,
     "beard": "#rrggbb"|null, // jenggot/brewok
     "apron": "#rrggbb"|null, // celemek
+    "crown": "#rrggbb"|null, // mahkota (dipakai di atas topi apa pun)
     "glasses": boolean,      // kacamata
     "shorts": boolean        // celana pendek
   },
@@ -373,7 +387,7 @@ const validateCharacterDoc = (doc: unknown): string => {
   for (const k of ["jacket", "pants", "boots"] as const) {
     if (typeof o[k] !== "string" || !HEX.test(o[k] as string)) return `warna ${k} harus hex #rrggbb`;
   }
-  for (const k of ["skin", "cap", "hair", "hijab", "dress", "batik", "moustache", "beard", "apron"] as const) {
+  for (const k of ["skin", "cap", "hair", "hijab", "dress", "batik", "moustache", "beard", "apron", "crown"] as const) {
     if (o[k] !== undefined && o[k] !== null && (typeof o[k] !== "string" || !HEX.test(o[k] as string))) return `warna ${k} harus hex #rrggbb`;
   }
   if (o.build && !["adult", "stout", "kid"].includes(o.build)) return "build tidak dikenal";
@@ -384,6 +398,103 @@ const validateCharacterDoc = (doc: unknown): string => {
     if (v.gemini?.voice && !/^[A-Za-z0-9_-]{2,64}$/.test(v.gemini.voice)) return "id suara Gemini tidak valid";
   }
   return "";
+};
+
+// ---- "atribut baru" requests: the dashboard asks AI for a brief, a coding agent implements it in toon.ts ----
+const ATTR_FIELDS = new Set([
+  "jacket", "pants", "boots", "hat", "belt", "buttons", "rifle", "sash", "sword", "moustache", "skin", "head",
+  "cap", "hair", "dress", "hijab", "build", "batik", "shorts", "glasses", "beard", "apron", "crown",
+]);
+const ATTR_PLACEMENTS = ["head", "face", "torso", "waist", "hands", "feet", "back"] as const;
+const ATTR_KINDS = ["color", "boolean", "enum"] as const;
+
+const jsonObject = (rawText: string): Record<string, unknown> => {
+  let cleaned = rawText.trim();
+  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) cleaned = fence[1].trim();
+  const a = cleaned.indexOf("{"), b = cleaned.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("Jawaban AI bukan JSON; coba lagi.");
+  try { return JSON.parse(cleaned.slice(a, b + 1)) as Record<string, unknown>; } catch {
+    throw new Error("JSON dari AI tidak bisa dibaca; coba lagi.");
+  }
+};
+
+const attributeFromAI = (needs: string[], rawText: string): AttributeProposal => {
+  const obj = jsonObject(rawText);
+  const key = strOr(obj.key, 32);
+  if (!key || !/^[a-z][A-Za-z0-9]{1,31}$/.test(key)) throw new Error("AI mengusulkan key atribut yang tidak valid; coba lagi.");
+  if (ATTR_FIELDS.has(key)) throw new Error(`AI mengusulkan field yang sudah ada (${key}); coba lagi.`);
+  const kind = ATTR_KINDS.find((k) => k === obj.kind);
+  if (!kind) throw new Error("AI tidak menyebut jenis atribut (color/boolean/enum); coba lagi.");
+  const placement = ATTR_PLACEMENTS.find((p) => p === obj.placement);
+  if (!placement) throw new Error("AI tidak menyebut letak atribut; coba lagi.");
+  const keywords = Array.isArray(obj.keywords)
+    ? Array.from(new Set(obj.keywords
+      .filter((v): v is string => typeof v === "string")
+      .map((v) => v.toLowerCase().replace(/\s+/g, " ").trim())
+      .filter((v) => v.length >= 2 && v.length <= 40)))
+      .slice(0, 10)
+    : [];
+  if (!keywords.length) throw new Error("AI tidak memberi kata pemicu untuk atribut ini; coba lagi.");
+  const values = kind === "enum" && Array.isArray(obj.values)
+    ? obj.values.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean).slice(0, 12)
+    : undefined;
+  if (kind === "enum" && (!values || values.length < 2)) throw new Error("Atribut enum butuh minimal dua pilihan; coba lagi.");
+  let example: AttributeProposal["example"];
+  if (kind === "color") example = hexOr(obj.example) ?? "#d9a441";
+  else if (kind === "boolean") example = typeof obj.example === "boolean" ? obj.example : true;
+  else example = values?.includes(String(obj.example)) ? String(obj.example) : values![0];
+  const wanted = String(obj.target ?? "").toLowerCase().trim();
+  const target = (wanted && needs.find((n) => n.toLowerCase() === wanted))
+    || (wanted && needs.find((n) => n.toLowerCase().includes(wanted) || wanted.includes(n.toLowerCase())))
+    || (wanted && needs.find((n) => {
+      const words = wanted.split(/\s+/).filter((w) => w.length > 3);
+      return words.some((w) => n.toLowerCase().includes(w));
+    }))
+    || needs[0];
+  return {
+    key, label: strOr(obj.label, 60) ?? key, kind, ...(values ? { values } : {}), keywords, placement, target,
+    summary: strOr(obj.summary, 400) ?? "", implementation: strOr(obj.implementation, 1600) ?? "",
+    ui: strOr(obj.ui, 400) ?? "", example,
+  };
+};
+
+const ATTRIBUTE_SYSTEM = `Kamu adalah perancang atribut visual untuk "Studio Kampung", film kartun 2D Indonesia yang digambar oleh mesin tetap (templates/studio/toon.ts).
+Tugasmu: usulkan SATU atribut Outfit baru untuk permintaan yang belum didukung mesin.
+
+Konteks mesin gambar:
+- kanvas 2D 600x1000; telapak kaki di y=975; tinggi kepala/badan tergantung build (adult/kid/stout), jadi jelaskan posisi relatif terhadap tubuh, bukan koordinat mati.
+- gaya: kartun flat, outline tinta tebal, warna hangat; digambar tampak depan (bodyFront) dan tampak samping (bodySide).
+- atribut harus bisa digambar dari kedua sudut, atau jelaskan bila hanya terlihat dari depan.
+- field Outfit yang SUDAH ada (jangan diusulkan lagi): ${Array.from(ATTR_FIELDS).join(", ")}.
+
+Balas HANYA satu objek JSON valid (tanpa blok kode, tanpa teks lain):
+{
+  "key": "camelCase unik, mis. crown",
+  "label": "nama atribut dalam bahasa Indonesia",
+  "kind": "color" | "boolean" | "enum",
+  "values": ["..."],              // hanya untuk enum, minimal 2
+  "keywords": ["mahkota", "tiara", "..."],  // kata/frasa bahasa Indonesia yang mungkin ditulis pengguna
+  "placement": "head" | "face" | "torso" | "waist" | "hands" | "feet" | "back",
+  "target": "salin PERSIS salah satu frasa dari daftar belum dipahami",
+  "summary": "satu-dua kalimat tentang bentuk dan kesannya",
+  "implementation": "brief gambar konkret untuk coding agent: bentuk, posisi relatif, layer, warna default, tampak depan/samping",
+  "ui": "kontrol dashboard yang perlu ditambahkan (toggle/warna/pilihan) dan labelnya",
+  "example": "nilai contoh yang valid: #rrggbb untuk color, true/false untuk boolean, salah satu values untuk enum"
+}
+
+Aturan:
+- Pilih satu atribut visual yang paling penting dari daftar belum dipahami; "target" boleh frasa dari deskripsi asli
+  asalkan frasa itu masih termasuk salah satu entri daftar (mis. daftar "raja mahkota" -> target "mahkota emas").
+- Warna harus hex "#rrggbb"; jangan mengusulkan atribut yang sudah ada.
+- Kata pemicu harus unik dan tidak bentrok dengan kata yang sudah dipakai parser (mis. jangan "topi" untuk mahkota).
+- Ringkas, konkret, dan bisa langsung dijadikan patch toon.ts + parse.ts.`;
+
+const saveAttributeRequest = (request: AttributeRequest) => {
+  fs.mkdirSync(ATTR_DIR, { recursive: true });
+  const file = path.join(ATTR_DIR, `${request.id}.json`);
+  fs.writeFileSync(file, `${JSON.stringify(request, null, 2)}\n`);
+  return file;
 };
 
 const studioLibrary = () => ({
@@ -522,6 +633,43 @@ const studioLibrary = () => ({
             ], { json: true, maxTokens: 1600, temperature: 0.3 });
             const draft = characterFromAI(prompt, r.content);
             return send(res, 200, { draft, model: r.model, latencyMs: Date.now() - t0, usage: r.usage });
+          }
+          // ---- "atribut baru": AI drafts a brief for extending toon.ts; a coding agent applies it ----
+          if (parts[0] === "attributes" && parts[1] === "propose" && req.method === "POST") {
+            const body = await readBody(req);
+            const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1200) : "";
+            const needs = Array.isArray(body.unsupported)
+              ? Array.from(new Set(body.unsupported
+                .filter((v): v is string => typeof v === "string")
+                .map((v) => v.trim().slice(0, 120))
+                .filter(Boolean)))
+                .slice(0, 8)
+              : [];
+            if (!needs.length) return send(res, 400, { error: "Tidak ada atribut yang belum dipahami untuk diusulkan." });
+            const characterName = typeof body.characterName === "string" ? body.characterName.trim().slice(0, 60) : "";
+            const role = typeof body.role === "string" ? body.role.trim().slice(0, 40) : "";
+            const t0 = Date.now();
+            const r = await callAI([
+              { role: "system", content: ATTRIBUTE_SYSTEM },
+              { role: "user", content: `Karakter: ${characterName || "(tanpa nama)"}${role ? ` · peran ${role}` : ""}\nDeskripsi asli: ${prompt || "(tidak ada)"}\n\nBelum dipahami mesin gambar:\n${needs.map((n) => `- ${n}`).join("\n")}` },
+            ], { json: true, maxTokens: 1200, temperature: 0.25 });
+            const proposal = attributeFromAI(needs, r.content);
+            const slug = proposal.key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`).replace(/[^a-z0-9-]/g, "").slice(0, 32) || "atribut";
+            const request: AttributeRequest = {
+              id: `${slug}-${Date.now().toString(36)}`,
+              createdAt: new Date().toISOString(),
+              status: "pending",
+              prompt,
+              characterName,
+              needs,
+              proposal,
+              model: r.model,
+            };
+            const file = saveAttributeRequest(request);
+            return send(res, 200, {
+              request, model: r.model, latencyMs: Date.now() - t0,
+              saved: path.relative(ROOT, file).split(path.sep).join("/"),
+            });
           }
           // ---- character voice: resolved profile + "Coba suara" preview ----
           if (parts[0] === "voice" && parts[1] === "info" && req.method === "POST") {

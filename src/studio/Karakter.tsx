@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { GEMINI_VOICES, ROLE_PRESETS, SKINS, SKIN_LABEL, TONES, VOICE_ACTORS, now } from "../../templates/studio/spec";
-import type { Build, CharacterSpec, CharacterVoice, DialogTone } from "../../templates/studio/spec";
+import type { AttributeRequest, Build, CharacterSpec, CharacterVoice, DialogTone } from "../../templates/studio/spec";
 import type { Outfit } from "../../templates/studio/toon";
 import { CharacterCanvas } from "./CharacterCanvas";
 import { ColorPick, Field } from "./ui";
 import { idFor, parseCharacter, seedOf } from "./parse";
 import type { Library, VoiceCatalog, VoicePreviewResult, VoiceProfileInfo } from "./api";
-import { aiCharacter, deleteDoc, getSettings, getVoiceInfo, previewVoice, saveDoc } from "./api";
+import { aiCharacter, deleteDoc, getSettings, getVoiceInfo, previewVoice, proposeAttribute, saveDoc } from "./api";
 import { keep } from "./keep";
 
 const clone = (c: CharacterSpec): CharacterSpec => ({
@@ -58,7 +58,7 @@ const validateDraft = (d: CharacterSpec): string[] => {
   for (const [k, label] of [["jacket", "kemeja"], ["pants", "celana/rok"], ["boots", "sepatu"]] as const) {
     if (!HEX.test(d.outfit[k] ?? "")) out.push(`Warna ${label} harus hex #rrggbb.`);
   }
-  for (const [k, label] of [["skin", "kulit"], ["cap", "topi"], ["hair", "rambut"], ["hijab", "kerudung"], ["dress", "gamis"], ["batik", "batik"], ["moustache", "kumis"], ["beard", "jenggot"], ["apron", "celemek"]] as const) {
+  for (const [k, label] of [["skin", "kulit"], ["cap", "topi"], ["hair", "rambut"], ["hijab", "kerudung"], ["dress", "gamis"], ["batik", "batik"], ["moustache", "kumis"], ["beard", "jenggot"], ["apron", "celemek"], ["crown", "mahkota"]] as const) {
     const v = d.outfit[k];
     if (v !== undefined && v !== null && !HEX.test(String(v))) out.push(`Warna ${label} harus hex #rrggbb.`);
   }
@@ -82,6 +82,12 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+
+  // "atribut baru" request state (AI drafts a brief; a coding agent implements it)
+  const [attrReq, setAttrReq] = useState<AttributeRequest | null>(null);
+  const [attrBusy, setAttrBusy] = useState(false);
+  const [attrErr, setAttrErr] = useState("");
+  const [attrMsg, setAttrMsg] = useState("");
 
   // voice panel state
   const [catalog, setCatalog] = useState<VoiceCatalog | null>(null);
@@ -128,21 +134,40 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
   const touch = () => { setMsg(""); setErr(""); };
 
   const problems = draft ? validateDraft(draft) : [];
+  // "Abaikan" removes an attribute from the warning for this character; it stays listed until the character is saved
+  const unsupportedShown = (draft?.unsupported ?? []).filter((u) => !(draft?.dismissed ?? []).includes(u));
+
+  const resetAttr = () => { setAttrReq(null); setAttrErr(""); setAttrMsg(""); };
+
+  const dismissUnsupported = () => {
+    if (!draft?.unsupported?.length) return;
+    const merged = Array.from(new Set([...(draft.dismissed ?? []), ...draft.unsupported])).slice(-20);
+    setDraft({ ...draft, dismissed: merged });
+    setAttrReq(null); setAttrErr("");
+    setAttrMsg("Atribut ditandai diabaikan. Penerapan permanen: selesaikan lewat “Minta AI rancang atribut”.");
+  };
 
   const parse = () => {
     if (!prompt.trim()) return;
     const spec = parseCharacter(prompt, lib.characters.map((c) => c.id));
-    setDraft(spec);
+    // a re-parse keeps the attributes this character already had dismissed
+    setDraft({ ...spec, ...(draft?.dismissed?.length ? { dismissed: draft.dismissed } : {}) });
     setMsg("Draf dari prompt (pembaca lokal) — periksa lalu simpan.");
     setErr("");
+    resetAttr();
   };
 
   const generateAI = async () => {
     if (!prompt.trim()) return;
     setAiBusy(true); setMsg(""); setErr("");
+    resetAttr();
     try {
       const r = await aiCharacter(prompt);
-      setDraft({ ...r.draft, outfit: cloneOutfit(r.draft.outfit), ...(r.draft.voice ? { voice: r.draft.voice } : {}) });
+      setDraft({
+        ...r.draft, outfit: cloneOutfit(r.draft.outfit),
+        ...(r.draft.voice ? { voice: r.draft.voice } : {}),
+        ...(draft?.dismissed?.length ? { dismissed: draft.dismissed } : {}),
+      });
       setMsg(`Draf dari ${r.model} · ${(r.latencyMs / 1000).toFixed(1)} dtk — periksa lalu simpan.`);
     } catch (e) {
       setErr(`AI gagal: ${String(e instanceof Error ? e.message : e)}`);
@@ -155,6 +180,7 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
     setMsg("Karakter baru — isi nama dan atributnya, lalu simpan ke perpustakaan.");
     setErr("");
     setPreviewRes(null); setPreviewErr("");
+    resetAttr();
   };
 
   const duplicate = () => {
@@ -166,6 +192,50 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
     setDraft({ ...clone(draft), id: "", name, createdAt: "", unsupported: [] });
     setMsg("Duplikat draf — ubah nama/atribut lalu simpan sebagai karakter baru.");
     setErr("");
+    resetAttr();
+  };
+
+  const requestAttribute = async () => {
+    if (!draft?.unsupported?.length) return;
+    setAttrBusy(true); setAttrErr(""); setAttrMsg(""); setAttrReq(null);
+    try {
+      const r = await proposeAttribute({
+        prompt: draft.prompt || prompt,
+        unsupported: draft.unsupported,
+        characterName: draft.name,
+        role: draft.role,
+      });
+      setAttrReq(r.request);
+      setAttrMsg(`Brief tersimpan di ${r.saved}.`);
+    } catch (e) {
+      setAttrErr(String(e instanceof Error ? e.message : e));
+    }
+    setAttrBusy(false);
+  };
+
+  const attrBrief = attrReq ? [
+    `Atribut baru: ${attrReq.proposal.label} (${attrReq.proposal.key})`,
+    `Karakter: ${attrReq.characterName || "-"} · ${attrReq.prompt || "-"}`,
+    `Target belum dipahami: ${attrReq.proposal.target}`,
+    `Jenis: ${attrReq.proposal.kind}${attrReq.proposal.values ? ` (${attrReq.proposal.values.join(", ")})` : ""}`,
+    `Letak: ${attrReq.proposal.placement}`,
+    `Kata pemicu: ${attrReq.proposal.keywords.join(", ")}`,
+    `Ringkasan: ${attrReq.proposal.summary}`,
+    `Rencana gambar: ${attrReq.proposal.implementation}`,
+    `Kontrol UI: ${attrReq.proposal.ui}`,
+    `Contoh nilai: ${JSON.stringify(attrReq.proposal.example)}`,
+    `Request: ${attrReq.id} (${attrReq.model})`,
+  ].join("\n") : "";
+
+  const copyAttrBrief = async () => {
+    if (!attrBrief) return;
+    try {
+      await navigator.clipboard.writeText(attrBrief);
+      setAttrMsg("Brief disalin — tempel ke chat coding agent untuk diterapkan.");
+      setAttrErr("");
+    } catch {
+      setAttrErr("Browser menolak clipboard; salin manual dari kartu brief di bawah.");
+    }
   };
 
   const applyRole = (role: string) => {
@@ -247,7 +317,7 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
           <h2><span className="dot" /> Dari kalimat</h2>
           <div className="pad">
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Contoh: Ibu berbaju kebaya merah marun, rambut digelung, berkacamata, celemek putih" />
+              placeholder="Contoh: Bu Sari berkerudung biru muda, celemek putih, dan berkacamata — atau Kakek Umar bermahkota emas" />
             <div className="row wrap" style={{ marginTop: 10 }}>
               <button className="btn primary" onClick={parse} disabled={!prompt.trim()}>Baca prompt</button>
               <button className="btn" onClick={generateAI} disabled={!prompt.trim() || aiBusy}
@@ -259,7 +329,8 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
             <p className="note" style={{ margin: "8px 0 0" }}>
               <b>Baca prompt</b> memakai pembaca lokal (deterministik, tanpa internet). <b>Buat dengan AI</b> meminta
               DeepSeek menyusun draf dari kalimatmu; API key diatur di menu <b>Setting</b>. Keduanya hanya mengisi
-              atribut yang didukung mesin gambar; sisanya dilaporkan sebagai "belum dipahami".
+              atribut yang didukung mesin gambar; sisanya dilaporkan sebagai "belum dipahami" dan bisa diajukan lewat{" "}
+              <b>Minta AI rancang atribut</b> (brief untuk diterapkan coding agent).
             </p>
           </div>
         </div>
@@ -276,7 +347,7 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
           <div className="list">
             {lib.characters.map((c) => (
               <button key={c.id} className={`item${draft?.id === c.id ? " on" : ""}`}
-                onClick={() => { setDraft(clone(c)); setMsg(""); setErr(""); setPreviewRes(null); setPreviewErr(""); }}>
+                onClick={() => { setDraft(clone(c)); setMsg(""); setErr(""); setPreviewRes(null); setPreviewErr(""); resetAttr(); }}>
                 <span className="thumb">
                   <CharacterCanvas outfit={c.outfit} seed={c.seed} width={34} height={56} />
                 </span>
@@ -327,12 +398,59 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                   {draft.outfit.glasses && <span className="chip">kacamata</span>}
                   {draft.outfit.beard && <span className="chip"><i className="sw" style={{ background: draft.outfit.beard }} /> jenggot</span>}
                   {draft.outfit.moustache && <span className="chip"><i className="sw" style={{ background: draft.outfit.moustache }} /> kumis</span>}
+                  {draft.outfit.crown && <span className="chip"><i className="sw" style={{ background: draft.outfit.crown }} /> mahkota</span>}
                   {draft.outfit.apron && <span className="chip"><i className="sw" style={{ background: draft.outfit.apron }} /> celemek</span>}
                   {draft.outfit.shorts && <span className="chip">celana pendek</span>}
                 </div>
-                {!!draft.unsupported?.length && (
+                {!!unsupportedShown.length && (
                   <div className="warn" style={{ marginTop: 10 }}>
-                    <b>Belum dipahami:</b> {draft.unsupported.join(" · ")}. Bagian itu tidak digambar — sunting manual bila perlu.
+                    <b>Belum dipahami:</b> {unsupportedShown.join(" · ")}. Bagian itu belum bisa digambar mesin.
+                    <div className="row wrap" style={{ marginTop: 8 }}>
+                      <button className="btn sm" onClick={requestAttribute} disabled={attrBusy}>
+                        {attrBusy ? "AI merancang…" : "Minta AI rancang atribut"}
+                      </button>
+                      <button className="btn sm" onClick={dismissUnsupported} disabled={attrBusy} title="Jangan ingatkan lagi untuk atribut ini di karakter ini">
+                        Abaikan
+                      </button>
+                      <span className="note" style={{ flex: "1 1 180px" }}>
+                        AI menyusun brief satu atribut; penerapannya diuji dulu agar wajah & pakaian tetap konsisten.
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {attrErr && <div className="err" style={{ marginTop: 8 }}>{attrErr}</div>}
+                {attrMsg && <div className="ok" style={{ marginTop: 8 }}>{attrMsg}</div>}
+                {attrReq && (
+                  <div className="voicebox" style={{ marginTop: 10 }}>
+                    <div className="row wrap" style={{ alignItems: "baseline" }}>
+                      <b>{attrReq.proposal.label} <span className="mono" style={{ color: "var(--muted)" }}>· {attrReq.proposal.key}</span></b>
+                      <span className="grow" />
+                      <span className="badge draft">menunggu diterapkan</span>
+                    </div>
+                    <div className="chips" style={{ marginTop: 8 }}>
+                      <span className="chip">{attrReq.proposal.kind}</span>
+                      <span className="chip">letak {attrReq.proposal.placement}</span>
+                      <span className="chip">target “{attrReq.proposal.target}”</span>
+                      <span className="chip">model {attrReq.model}</span>
+                    </div>
+                    <p className="note" style={{ margin: "8px 0 0" }}>{attrReq.proposal.summary}</p>
+                    <div className="lbl" style={{ marginTop: 10 }}>Rencana gambar</div>
+                    <p className="note" style={{ margin: "2px 0 0" }}>{attrReq.proposal.implementation}</p>
+                    <div className="lbl" style={{ marginTop: 10 }}>Kontrol dashboard</div>
+                    <p className="note" style={{ margin: "2px 0 0" }}>{attrReq.proposal.ui}</p>
+                    <div className="chips" style={{ marginTop: 10 }}>
+                      <span className="chip">pemicu: {attrReq.proposal.keywords.join(", ")}</span>
+                      <span className="chip">contoh: {JSON.stringify(attrReq.proposal.example)}</span>
+                      {attrReq.proposal.values && <span className="chip">pilihan: {attrReq.proposal.values.join(", ")}</span>}
+                    </div>
+                    <div className="row wrap" style={{ marginTop: 10 }}>
+                      <button className="btn sm" onClick={copyAttrBrief}>Salin brief</button>
+                      <span className="note mono">id {attrReq.id}</span>
+                    </div>
+                    <p className="note" style={{ margin: "8px 0 0" }}>
+                      Brief ini belum mengubah mesin gambar. Penerapan ke <span className="mono">toon.ts</span> +{" "}
+                      <span className="mono">parse.ts</span> dilakukan coding agent, lalu diuji typecheck dan render.
+                    </p>
                   </div>
                 )}
                 <p className="note" style={{ marginBottom: 0 }}>
@@ -453,6 +571,14 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                   </label>
                   {draft.outfit.apron && (
                     <input type="color" value={draft.outfit.apron} onChange={(e) => { touch(); setOut({ apron: e.target.value }); }} />
+                  )}
+                  <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.crown}
+                      onChange={(e) => { touch(); setOut({ crown: e.target.checked ? draft.outfit.crown ?? "#f2c14e" : undefined }); }} />
+                    mahkota
+                  </label>
+                  {draft.outfit.crown && (
+                    <input type="color" value={draft.outfit.crown} onChange={(e) => { touch(); setOut({ crown: e.target.value }); }} />
                   )}
                   <label className="chip" style={{ cursor: "pointer" }}>
                     <input type="checkbox" checked={!!draft.outfit.shorts}

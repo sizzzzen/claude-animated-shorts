@@ -55,6 +55,8 @@ export type CharacterSpec = {
   voice?: CharacterVoice;
   /** what the parser did not understand, shown in the UI instead of being silently dropped */
   unsupported?: string[];
+  /** attribute requests dismissed with "Abaikan" - never reported as unsupported again */
+  dismissed?: string[];
   createdAt: string;
 };
 
@@ -82,6 +84,40 @@ export const VOICE_ACTORS: { key: string; label: string }[] = [
   { key: "pria", label: "pria" },
   { key: "wanita", label: "wanita" },
 ];
+
+/** A request to extend the fixed drawing engine (toon.ts) with a new Outfit attribute. The dashboard's AI drafts
+ *  the brief; a coding agent then implements it in toon.ts + the parser and verifies it with typecheck/stills. */
+export type AttributeProposal = {
+  /** new camelCase Outfit field, e.g. "crown" */
+  key: string;
+  label: string;
+  kind: "color" | "boolean" | "enum";
+  /** allowed values when kind = enum */
+  values?: string[];
+  /** Indonesian prompt words that should select this attribute in the offline parser */
+  keywords: string[];
+  placement: "head" | "face" | "torso" | "waist" | "hands" | "feet" | "back";
+  /** the unsupported phrase from the character prompt this proposal answers */
+  target: string;
+  summary: string;
+  /** concrete drawing/implementation brief for the coding agent */
+  implementation: string;
+  /** which dashboard control to add */
+  ui: string;
+  /** valid example value for the new field */
+  example: string | boolean | string[] | null;
+};
+
+export type AttributeRequest = {
+  id: string;
+  createdAt: string;
+  status: "pending" | "applied" | "rejected";
+  prompt: string;
+  characterName: string;
+  needs: string[];
+  proposal: AttributeProposal;
+  model: string;
+};
 
 export type LocationFlags = {
   /** the field itself: flooded paddies + bunds (sawah only) */

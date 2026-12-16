@@ -1,4 +1,4 @@
-// The studio's prompt reader: a small, offline, deterministic Indonesian parser. A sentence like
+﻿// The studio's prompt reader: a small, offline, deterministic Indonesian parser. A sentence like
 // "Bapak berkemeja hijau army, peci hitam, dan batik emas" becomes a canonical CharacterSpec (the same Outfit + seed
 // toon.ts draws), and the dashboard shows whatever the rules could not understand instead of dropping it silently.
 // No network, no model: the same sentence always produces the same document.
@@ -17,11 +17,11 @@ const hash = (s: string) => {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return h >>> 0;
 };
-/** stable little integer in [1, n] — a name/prompt pair always picks the same head shape */
+/** stable little integer in [1, n] â€” a name/prompt pair always picks the same head shape */
 export const seedOf = (s: string, n = 7) => 1 + (hash(s) % n);
 
 /** Indonesian "ber-" verbs carry the garment ("berkemeja", "berkerudung", "berseragam"): drop the prefix on stems we know */
-const BER_STEMS = "kerudung|jilbab|hijab|selendang|topi|peci|kopiah|songkok|blangkon|kemeja|kaos|baju|jaket|kebaya|celana|sepatu|batik|rambut|kulit|kumis|jenggot|janggut|brewok|seragam|sarung|rok|gaun|gamis|abaya|jubah|kacamata|celemek|apron|caping";
+const BER_STEMS = "kerudung|jilbab|hijab|selendang|topi|peci|kopiah|songkok|blangkon|kemeja|kaos|baju|jaket|kebaya|celana|sepatu|batik|rambut|kulit|kumis|jenggot|janggut|brewok|seragam|sarung|rok|gaun|gamis|abaya|jubah|kacamata|celemek|apron|caping|mahkota|tiara";
 const BER_RE = new RegExp(`\\bber(${BER_STEMS})\\b`, "g");
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\bberambut\b/g, " rambut ").replace(BER_RE, " $1 ").replace(/\s+/g, " ").trim()} `;
 const has = (c: string, re: RegExp) => re.test(c);
@@ -45,17 +45,19 @@ const FILLER = new Set([
   "bocah", "gadis", "remaja", "perjaka", "bernama", "namanya",
 ]);
 
-/** words the parser draws with — anything else in a clause is reported back, not silently dropped */
+/** words the parser draws with â€” anything else in a clause is reported back, not silently dropped */
 const KNOWN = new Set<string>([
   "bapak", "ibu", "anak", "kakek", "nenek", "pedagang", "tentara", "pemuda", "pemudi", "gadis", "remaja", "perjaka",
   "peci", "kopiah", "songkok", "blangkon", "iket", "topi", "cap", "caping", "jerami", "kerudung", "jilbab", "hijab", "selendang",
   "kemeja", "kaos", "baju", "jaket", "kebaya", "rompi", "seragam", "blus", "koko", "safari", "celana", "sarung", "jeans",
   "rok", "gaun", "dress", "gamis", "gamish", "abaya", "jubah", "sepatu", "sandal", "boot", "selop", "batik", "rambut", "sanggul", "gelung", "kulit",
   "kumis", "brewok", "jenggot", "janggut", "moustache", "sawo", "matang", "langsat", "gelap",
-  "kacamata", "celemek", "apron", "kaca", "mata", "jerami", "anyaman", "topi",
+  "kacamata", "celemek", "apron", "kaca", "mata", "jerami", "anyaman", "topi", "digelung",
+  "mahkota", "tiara", "crown", "diraja", "kerajaan", "permaisuri", "raja", "ratu",
 ]);
-const unknown = (raw: string) => {
-  const rest = norm(raw).split(" ").filter((w) => w && !FILLER.has(w) && !KNOWN.has(w));
+/** words a clause did not draw; `skip` carries the character's own name so "Sari"/"Umar" are not reported */
+const unknown = (raw: string, skip?: Set<string>) => {
+  const rest = norm(raw).split(" ").filter((w) => w && !FILLER.has(w) && !KNOWN.has(w) && !skip?.has(w));
   return rest.length ? rest.join(" ") : null;
 };
 
@@ -108,7 +110,7 @@ const ROLE_LABEL: Record<string, string> = {
   pemuda: "Pemuda", pemudi: "Pemudi", muslimah: "Muslimah",
 };
 
-/** "Bapak Budi", "Bu Dwi", "bernama Sari", "namanya Joko" — an honorific stays part of the name; otherwise the role label */
+/** "Bapak Budi", "Bu Dwi", "bernama Sari", "namanya Joko" â€” an honorific stays part of the name; otherwise the role label */
 const HONORIFIC: Record<string, string> = {
   pak: "Pak", bapak: "Bapak", bu: "Bu", ibu: "Ibu", mas: "Mas", mbak: "Mbak", kak: "Kak", kakek: "Kakek", nenek: "Nenek",
 };
@@ -141,6 +143,7 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
   const outfit = { skin: "#ebbb92", build: base.build, ...base.outfit } as Outfit;
   const unsupported: string[] = [];
   const name = nameOf(prompt, role);
+  const nameWords = new Set(name.toLowerCase().split(/\s+/).filter(Boolean));
   let explicitDress = false, explicitBlouse = false;
 
   for (const raw of clauses(prompt)) {
@@ -178,6 +181,8 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
     }
     if (has(c, /\bkacamata\b/)) { outfit.glasses = true; hit = true; }
     if (has(c, /\b(celemek|apron)\b/)) { outfit.apron = col ?? "#e8d6b3"; hit = true; }
+    // crown: worn over any hat, gold unless the sentence names another colour
+    if (has(c, /\b(mahkota|tiara|crown)\b/)) { outfit.crown = col ?? "#f2c14e"; hit = true; }
 
     // clothing
     for (const [re, key] of GARMENT) {
@@ -207,10 +212,10 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
       if (!key || key === "jacket") { outfit.jacket = col; hit = true; }
     }
 
-    if (!hit) {
-      const u = unknown(raw);
-      if (u) unsupported.push(u);
-    }
+    // report leftovers even when the clause also drew something: "berjubah ungu dengan mahkota emas" should still
+    // surface "mahkota" instead of losing it behind the successful jubah/dress match
+    const u = unknown(raw, nameWords);
+    if (u && !unsupported.includes(u)) unsupported.push(u);
   }
 
   // a prompt that names no colour keeps the preset; make sure a hat has its colour field

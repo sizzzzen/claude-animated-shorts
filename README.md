@@ -86,8 +86,15 @@ offline on a cache miss) it is skipped with a warning and the score still render
 The **Setting** tab also stores an optional **Classai Router** key for DeepSeek (`deepseek-v4.1-flash`) in `.env.local`
 and tests the connection; with it, **Karakter → Buat dengan AI** drafts a character from a sentence (the offline
 rule-based *Baca prompt* always works without a key). **Karakter** can also create/duplicate characters, set visual
-attributes (kacamata, jenggot/brewok, celemek, topi caping, …) and override a character's voice with a *Coba suara*
-preview. See `docs/NEW_STORY.md` §9 for voice casting, tone styles, ducking and caption rules.
+attributes (kacamata, jenggot/brewok, celemek, topi caping, mahkota, …) and override a character's voice with a *Coba
+suara* preview. See `docs/NEW_STORY.md` §9 for voice casting, tone styles, ducking and caption rules.
+
+New visual attributes go through a short review loop instead of being invented at random: whatever the drawing
+engine (`templates/studio/toon.ts`) cannot draw stays listed as **Belum dipahami**, and **Minta AI rancang atribut**
+asks DeepSeek for one concrete brief (field name, trigger words, placement, how to draw it from the front and side).
+The brief is saved as a JSON request under `public/library/attribute-requests/`; a coding agent then implements it in
+`toon.ts` + `src/studio/parse.ts`, verifies it with `npx tsc --noEmit` and a rendered still, and the attribute becomes
+native (like `hijab`, `apron` or `crown`). **Abaikan** hides a request for that character without deleting the text.
 
 `docs/BRIDGE_RENDER.md` has the EDLs, the picture/score sync contract, loudness targets and the QA checks.
 

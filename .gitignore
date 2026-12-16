@@ -21,6 +21,9 @@ public/library/films/
 # studio comedy scores: synthesized per script by templates/audio/studio_score.py (render:studio / dashboard save)
 public/library/audio/
 
+# "atribut baru" briefs: request logs written by the dashboard (regenerate by asking again)
+public/library/attribute-requests/
+
 # unused formats from the Kenney kit (only the root *.glb files are loaded by world.ts)
 public/bridge/kenney/Isometric/
 public/bridge/kenney/Models/
