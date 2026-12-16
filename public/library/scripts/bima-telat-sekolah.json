@@ -1,0 +1,366 @@
+{
+  "id": "bima-telat-sekolah",
+  "title": "BIMA — TELAT SEKOLAH!",
+  "prompt": "Cerita 9 adegan, total 60 detik. Di kamar Bima tidur pulas, kamera dari atas (6 detik). Zoom ke jam dinding menunjukkan 06:55 (3 detik). Bima bangun panik (4,2 detik). Bima berpakaian terburu-buru (8,2 detik). Di gang komplek Bima berlari dikejar kamera dari depan (10 detik). Bima kena cipratan air (5 detik). Di gerbang SMA Nusantara yang tertutup Bima kaget (6 detik). Pak Budi satpam menegur, ternyata hari Minggu (12,6 detik). Bima tertunduk malu, frame beku (5 detik).",
+  "locationId": "kamar-bima",
+  "cast": [
+    {
+      "characterId": "bima",
+      "action": "bangun",
+      "actions": [
+        "tidur",
+        "tidur",
+        "panik",
+        "berpakaian",
+        "berlari",
+        "berlari",
+        "kaget",
+        "takut",
+        "tertunduk"
+      ],
+      "at": [
+        2.35,
+        -1.55
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "pak-budi",
+      "action": "berdiri",
+      "actions": [
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "menunjuk",
+        "tertawa"
+      ],
+      "at": [
+        -1.1,
+        0.45
+      ],
+      "facing": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "adegan-1",
+      "title": "Kamar — Bima tidur pulas",
+      "locationId": "kamar-bima",
+      "seconds": 6,
+      "camera": "atas",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "tidur",
+          "at": [
+            2.35,
+            -1.55
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Kamera dari atas: Bima tidur di kasur, kartu tidur rebah di bidang lantai menghadap kamera."
+    },
+    {
+      "id": "adegan-2",
+      "title": "Jam dinding 06:55",
+      "locationId": "kamar-bima",
+      "seconds": 3,
+      "camera": "zoom",
+      "focusObject": "jam",
+      "cast": [],
+      "note": "Tanpa pemain: kamera mendorong ke jam dinding di dinding belakang, jarum 06:55."
+    },
+    {
+      "id": "adegan-3",
+      "title": "Bangun panik!",
+      "locationId": "kamar-bima",
+      "seconds": 4.2,
+      "camera": "auto",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "panik",
+          "at": [
+            1.35,
+            0.15
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Bima sudah di samping kasur, badan bergetar panik mencari seragam."
+    },
+    {
+      "id": "adegan-4",
+      "title": "Berpakaian terburu-buru",
+      "locationId": "kamar-bima",
+      "seconds": 8.2,
+      "camera": "dekat",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "berpakaian",
+          "at": [
+            0.4,
+            0.35
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Mandi dilewati; Bima menarik krah seragam dan mengancingkan baju dengan panik."
+    },
+    {
+      "id": "adegan-5",
+      "title": "Gang komplek — lari dikejar kamera",
+      "locationId": "gang-komplek",
+      "seconds": 10,
+      "camera": "depan",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "berlari",
+          "at": [
+            0,
+            0.4
+          ],
+          "to": [
+            0.05,
+            6.6
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Kamera di depan Bima: dia berlari ke arah kamera, gang komplek melesat di belakangnya."
+    },
+    {
+      "id": "adegan-6",
+      "title": "Kena cipratan air!",
+      "locationId": "gang-komplek",
+      "seconds": 5,
+      "camera": "dekat",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "berlari",
+          "at": [
+            0,
+            1.2
+          ],
+          "to": [
+            0,
+            1.6
+          ],
+          "facing": 1
+        }
+      ],
+      "fx": [
+        {
+          "kind": "ciprat",
+          "at": 0.7,
+          "side": 1
+        }
+      ],
+      "note": "Cipratan air mengenai Bima pada detik 0,7 adegan; setelah 0,3 dtk kemudian dia berubah takut dan basah kuyup."
+    },
+    {
+      "id": "adegan-7",
+      "title": "Gerbang sekolah tertutup",
+      "locationId": "sma-nusantara",
+      "seconds": 6,
+      "camera": "zoom",
+      "focusObject": "gerbang",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "kaget",
+          "at": [
+            0.9,
+            0.85
+          ],
+          "facing": -1
+        },
+        {
+          "characterId": "pak-budi",
+          "action": "berdiri",
+          "at": [
+            -1.15,
+            0.25
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Zoom ke gerbang besi yang sudah ditutup. Pak Budi baru muncul mulai adegan ini, berjaga di depan gerbang."
+    },
+    {
+      "id": "adegan-8",
+      "title": "Pak Budi menegur",
+      "locationId": "sma-nusantara",
+      "seconds": 12.6,
+      "camera": "auto",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "takut",
+          "at": [
+            0.95,
+            1.05
+          ],
+          "facing": -1
+        },
+        {
+          "characterId": "pak-budi",
+          "action": "menunjuk",
+          "at": [
+            -1.05,
+            0.45
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Dua-shot di depan gerbang: Pak Budi menegur, Bima membela diri; twist 52,5 dtk Pak Budi tertawa (Hari Minggu)."
+    },
+    {
+      "id": "adegan-9",
+      "title": "Bima tertunduk — freeze",
+      "locationId": "sma-nusantara",
+      "seconds": 5,
+      "camera": "dekat",
+      "focusCharacterId": "bima",
+      "cast": [
+        {
+          "characterId": "bima",
+          "action": "tertunduk",
+          "at": [
+            0.45,
+            1.25
+          ],
+          "facing": -1
+        },
+        {
+          "characterId": "pak-budi",
+          "action": "berdiri",
+          "at": [
+            -1.05,
+            0.55
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Close-up Bima menunduk malu; frame membeku di 59,2 dtk saat dia sadar ini hari Minggu."
+    }
+  ],
+  "twist": {
+    "characterId": "pak-budi",
+    "action": "tertawa",
+    "at": 52.5
+  },
+  "freezeAt": 59.2,
+  "seconds": 60,
+  "shots": [
+    180,
+    90,
+    126,
+    246,
+    300,
+    150,
+    180,
+    378,
+    150
+  ],
+  "createdAt": "2026-12-16T07:30:00.000Z",
+  "dialog": [
+    {
+      "characterId": "bima",
+      "at": 1.2,
+      "text": "Zzz... lima menit lagi...",
+      "tone": "biasa",
+      "dur": 2.17
+    },
+    {
+      "characterId": "bima",
+      "at": 6.5,
+      "text": "Hah?! Jam tujuh kurang lima?!",
+      "tone": "kaget",
+      "dur": 1.44
+    },
+    {
+      "characterId": "bima",
+      "at": 9,
+      "text": "Seragam! Seragam mana?!",
+      "tone": "takut",
+      "dur": 1.27
+    },
+    {
+      "characterId": "bima",
+      "at": 14,
+      "text": "Mandi nanti aja, yang penting wangi!",
+      "tone": "biasa",
+      "dur": 3.21
+    },
+    {
+      "characterId": "bima",
+      "at": 19.5,
+      "text": "Kancing... kancingnya lompat!",
+      "tone": "takut",
+      "dur": 1.68
+    },
+    {
+      "characterId": "bima",
+      "at": 27,
+      "text": "Permisi! Jalan dulu! Gawat!",
+      "tone": "kaget",
+      "dur": 1.89
+    },
+    {
+      "characterId": "bima",
+      "at": 33,
+      "text": "Aduh! Basah semua!",
+      "tone": "takut",
+      "dur": 2.09
+    },
+    {
+      "characterId": "bima",
+      "at": 39,
+      "text": "Gerbangnya... tutup?!",
+      "tone": "kaget",
+      "dur": 1.4
+    },
+    {
+      "characterId": "pak-budi",
+      "at": 43,
+      "text": "Telat, Nak. Sehari penuh.",
+      "tone": "biasa",
+      "dur": 1.45
+    },
+    {
+      "characterId": "bima",
+      "at": 47,
+      "text": "Pak, saya udah lari empat kilometer!",
+      "tone": "takut",
+      "dur": 2.01
+    },
+    {
+      "characterId": "pak-budi",
+      "at": 52.8,
+      "text": "Hari ini hari Minggu, Nak.",
+      "tone": "biasa",
+      "dur": 1.3
+    },
+    {
+      "characterId": "bima",
+      "at": 57,
+      "text": "..., iya ya. Hari Minggu.",
+      "tone": "takut",
+      "dur": 1.91
+    }
+  ]
+}

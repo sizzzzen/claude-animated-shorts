@@ -13,7 +13,7 @@ import { InkPass, noInkFallback } from "./ink";
 import { LensBlur, GrainEffect } from "./lensblur";
 import { GradeEffect, GRADES, GRADE_STRENGTH, gradeFor } from "./grade";
 import { Kit } from "./build";
-import { makeTimeline } from "./story";
+import { makeTimeline, shotsAt } from "./story";
 import type { DialogLine, DialogTone, FilmProps } from "./spec";
 
 /** frames the script renders to: three equal shots at 30 fps */
@@ -113,13 +113,7 @@ const Inner: React.FC<{ props: FilmProps; f: number; kit: Kit }> = ({ props, f, 
   const chain = useMemo(() => [fx.ink, fx.lens.pre, fx.lens.main, fx.bloom, fx.tone, fx.grade, fx.grain], [fx]);
   const cam = camera as THREE.PerspectiveCamera;
   const look = world.update(f, cam, scene);
-  noInkFallback(world.root);
-  const d = tl.dofAt(f);
-  cam.getWorldDirection(fwd);
-  if (d.focus) fpt.set(...d.focus(f)); else fpt.copy(look);
-  fx.lens.focus = Math.max(0.3, fpt.sub(cam.position).dot(fwd));
-  fx.lens.cInf = d.cInf;
-  const shot = Math.min(3, Math.floor(f / tl.shotLen) + 1);
+  const shot = Math.min(tl.shots.length, shotsAt(tl, f));
   gradeFor(fx.grade, tl.shots[shot - 1].light);
   fx.grain.seed = f;
   return (
@@ -148,10 +142,17 @@ export const StudioFilm: React.FC<FilmProps> = (props) => {
   if (!kit) return null;
   const t = f / 30;
   const cap = captionAt(props, t);
+  // the comedy freeze-frame: from freezeAt on, the picture holds the last pose while captions + audio run on
+  const fz = props.script.freezeAt !== undefined ? Math.round(props.script.freezeAt * 30) : null;
+  const rf = fz !== null && f >= fz ? fz : f;
+  // background behind the render (seen only on load): the active shot's own set and time of day
+  const tl = makeTimeline(props);
+  const shot = tl.shots[Math.max(0, Math.min(tl.shots.length - 1, shotsAt(tl, rf) - 1))] ?? tl.shots[0];
+  const loc = [props.location, ...(props.locations ?? [])].find((l) => l.id === shot?.locationId) ?? props.location;
   return (
-    <AbsoluteFill style={{ background: props.location.waktu === "pagi" ? "#ffe0b8" : "#ffcf94" }}>
+    <AbsoluteFill style={{ background: loc.waktu === "pagi" ? "#ffe0b8" : "#ffcf94" }}>
       {props.audio ? <Audio src={staticFile(props.audio)} /> : null}
-      <ShotView props={props} f={f} kit={kit} />
+      <ShotView props={props} f={rf} kit={kit} />
       {cap ? <Caption cap={cap} t={t} /> : null}
     </AbsoluteFill>
   );

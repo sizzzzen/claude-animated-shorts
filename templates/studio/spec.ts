@@ -6,9 +6,11 @@ import type { Outfit } from "./toon";
 export type V3 = [number, number, number];
 export type Build = "kid" | "adult" | "stout";
 export type Waktu = "senja" | "pagi";
-export type LocKind = "sawah" | "pasar";
+export type LocKind = "sawah" | "pasar" | "kamar" | "gang" | "sekolah";
 export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari"
-  | "marah" | "kaget" | "takut" | "usil" | "malu" | "menawarkan";
+  | "marah" | "kaget" | "takut" | "usil" | "malu" | "menawarkan"
+  /** the panic pack: sleeping (overhead scenes), waking up, the alarm, the shower sprint, the collar-through-a-necktie dash, the finish line */
+  | "tidur" | "bangun" | "panik" | "mandi" | "berpakaian" | "finish" | "tertunduk";
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berdiri", label: "Berdiri" },
@@ -23,6 +25,13 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "usil", label: "Usil" },
   { id: "malu", label: "Malu" },
   { id: "menawarkan", label: "Menawarkan" },
+  { id: "tidur", label: "Tidur (kamera dari atas)" },
+  { id: "bangun", label: "Bangun" },
+  { id: "panik", label: "Panik" },
+  { id: "mandi", label: "Mandi (kilat)" },
+  { id: "berpakaian", label: "Berpakaian terburu-buru" },
+  { id: "finish", label: "Finish (penuh kemenangan)" },
+  { id: "tertunduk", label: "Tertunduk pasrah" },
 ];
 
 /** per-character voice overrides read by studio_score.py's voice_profile(); absent fields fall back to the active
@@ -128,6 +137,12 @@ export type LocationFlags = {
   rumah: number;
   los: number;
   palem: number;
+  /** kamar: a wall clock over the bed (the story's "jam 06:55") */
+  jam?: boolean;
+  /** sekolah: painted school sign + name over the gate */
+  papan?: boolean;
+  /** sekolah: the iron gate leaves are shut across the drive (a Sunday / holiday school) */
+  gerbangTutup?: boolean;
 };
 
 export type LocationSpec = {
@@ -146,7 +161,7 @@ export type CastEntry = {
   characterId: string;
   /** the default action, used by every shot when `actions` is absent (old documents) */
   action: Action;
-  /** optional per-shot actions: the studio film has three shots, so a character can arrive, do something, then react */
+/** optional per-shot actions: a shot list, one action per shot (the film splits its duration into `shotCount` shots) */
   actions?: Action[];
   /** ground position on the set, metres */
   at: [number, number];
@@ -162,12 +177,68 @@ export type SetPiece = {
   knockAt?: number;
 };
 
+/** how a scene is framed: `auto` picks the set's house framing, `lebar` wide, `sedang` medium tracking,
+ *  `dekat` close-up, `atas` top-down (sleeping), `zoom` push-in on a focus object (clock / gate), `depan` front-facing
+ *  follow camera for someone running toward the lens */
+export type CameraRecipe = "auto" | "lebar" | "sedang" | "dekat" | "atas" | "zoom" | "depan";
+
+export const CAMERAS: { id: CameraRecipe; label: string }[] = [
+  { id: "auto", label: "Otomatis (set)" },
+  { id: "lebar", label: "Wide (lebar)" },
+  { id: "sedang", label: "Medium" },
+  { id: "dekat", label: "Close-up (dekat)" },
+  { id: "atas", label: "Dari atas (atas)" },
+  { id: "zoom", label: "Zoom objek (zoom)" },
+  { id: "depan", label: "Depan, dikejar kamera (depan)" },
+];
+
+/** objects a `zoom` scene can push in on: the bedroom wall clock or the school gate */
+export type FocusObject = "jam" | "gerbang";
+
+/** one character's blocking inside a scene. `at` is where they stand at the scene's first frame; `to` (optional)
+ *  glides them to that ground point by the scene's last frame (a runner crossing the gang); `enter`/`leave` hide them
+ *  outside a scene-local time window (seconds). */
+export type SceneCast = {
+  characterId: string;
+  action: Action;
+  at: [number, number];
+  facing: 1 | -1;
+  to?: [number, number];
+  enter?: number;
+  leave?: number;
+};
+
+/** a staged effect at scene-local time `at` (seconds): `ciprat` is a bucket of water flung across the runner */
+export type SceneFx = { kind: "ciprat"; at: number; side?: -1 | 1 };
+
+/** one scene of a multi-location film: its own set (`locationId`), duration, camera recipe and cast. A film without
+ *  `scenes` keeps the classic single-location behaviour (the shot list comes from `seconds` alone). */
+export type SceneSpec = {
+  id: string;
+  title: string;
+  locationId: string;
+  seconds: number;
+  camera: CameraRecipe;
+  /** object a `zoom` scene pushes in on (defaults to the set's landmark: clock in a bedroom, gate at a school) */
+  focusObject?: FocusObject;
+  /** who the medium / close / front camera follows (default: the scene's first cast member) */
+  focusCharacterId?: string;
+  cast: SceneCast[];
+  fx?: SceneFx[];
+  note?: string;
+};
+
 export type ScriptSpec = {
   id: string;
   title: string;
   prompt: string;
   locationId: string;
   cast: CastEntry[];
+  /** multi-location storyboard: when present it is the film's timeline (one scene = one shot, in order), and each
+   *  scene casts its own characters on its own set. `cast` then lists everyone in the film for props + dialogue. */
+  scenes?: SceneSpec[];
+  /** film time (s) the last scene freezes into a still (the comedy button); captions + audio keep running */
+  freezeAt?: number;
   set?: SetPiece[];
   /** a mid-shot turn for one character: from `at` seconds on they play `action` instead of the shot's action.
    *  The comedy "plot twist" lives here — the angry vendor suddenly starts offering a discount. */
@@ -175,8 +246,11 @@ export type ScriptSpec = {
   /** spoken lines: synthesized to a voice track by templates/audio/studio_score.py and shown as captions in StudioFilm.
    *  `tone` picks the delivery style: jual = salesy, kesal = scolding, usil = cheeky, takut, kaget, biasa. */
   dialog?: DialogLine[];
-  /** film length; three shots share it evenly */
-  seconds: 12 | 15 | 18;
+  /** film length; the shots split it evenly (3 shots up to 18 s, up to 8 shots for longer films) */
+  seconds: number;
+  /** locked per-scene frame lengths (the score reads this list to land cues on the picture; omitted = derived from
+   *  the scene seconds). Written by the dashboard / scorer when a storyboard is saved. */
+  shots?: number[];
   createdAt: string;
 };
 
@@ -211,7 +285,10 @@ export const TONES: { id: DialogTone; label: string }[] = [
 ];
 
 export type FilmProps = {
+  /** primary location (the only set of a single-location film, or the first scene's set) */
   location: LocationSpec;
+  /** every set a multi-scene film uses, so each scene can render its own location (defaults to [location]) */
+  locations?: LocationSpec[];
   characters: CharacterSpec[];
   script: ScriptSpec;
   /** optional studio score + dialogue, a path under public/ (e.g. "library/audio/<id>.wav"); silent when absent */
@@ -265,14 +342,43 @@ export const ROLE_PRESETS: Record<string, { role: string; build: Build; outfit: 
   pemuda: { role: "pemuda", build: "adult", scale: 1, outfit: { jacket: "#4f7a8a", pants: "#3b4a63", boots: "#e8e2d4", hat: "hair", hair: "#221d20" } },
   pemudi: { role: "pemudi", build: "adult", scale: 1, outfit: { jacket: "#c9788d", pants: "#4d4a63", boots: "#e8e2d4", hat: "hair", hair: "#2a1d1a" } },
   muslimah: { role: "muslimah", build: "adult", scale: 1, outfit: { jacket: "#5b4268", pants: "#4a3a4c", boots: "#3a2a20", hat: "bonnet", hijab: "#e9cf8f", dress: "#7d5a86" } },
+  // an SMA student: grey/white uniform, black curly hair, a backpack (the black BIMA short's hero)
+  pelajar: { role: "pelajar", build: "adult", scale: 0.97, outfit: { jacket: "#e6e4de", pants: "#8e9199", boots: "#2a2320", hat: "hair", hair: "#1b181a", buttons: "#3a3f4a", shorts: false } },
 };
 
 export const defaultFlags = (kind: LocKind): LocationFlags =>
-  kind === "pasar"
-    ? { padi: false, warung: false, bendera: true, rumah: 2, los: 8, palem: 5 }
-    : { padi: true, warung: true, bendera: true, rumah: 3, los: 0, palem: 7 };
+  kind === "sawah"
+    ? { padi: true, warung: true, bendera: true, rumah: 3, los: 0, palem: 7 }
+    : kind === "kamar"
+      ? { padi: false, warung: false, bendera: false, rumah: 0, los: 0, palem: 0, jam: true }
+      : kind === "gang"
+        ? { padi: false, warung: true, bendera: true, rumah: 5, los: 0, palem: 2 }
+        : kind === "sekolah"
+          ? { padi: false, warung: false, bendera: true, rumah: 1, los: 0, palem: 3, papan: true }
+          : { padi: false, warung: false, bendera: true, rumah: 2, los: 8, palem: 5 };
 
-export const defaultWaktu = (kind: LocKind): Waktu => (kind === "pasar" ? "pagi" : "senja");
+export const defaultWaktu = (kind: LocKind): Waktu => (kind === "sawah" ? "senja" : "pagi");
 
-/** three equal shots; the beats inside each are fractions of `seconds` (mirrored by story.ts and the score later) */
-export const shotLength = (seconds: number) => Math.round((seconds * 30) / 3);
+/** how many shots a film of `seconds` has: short films keep the three-shot recipe, long ones get one shot per story beat */
+export const SHORT_SHOTS = 3;
+export const shotCountOf = (seconds: number) => (seconds <= 18 ? SHORT_SHOTS : Math.min(8, Math.round(seconds / 7.5)));
+
+/** shot lengths in frames: equal shares of the film, the remainder spread over the last shots (sums exactly to the film) */
+export const shotFrames = (seconds: number) => {
+  const n = shotCountOf(seconds), total = Math.round(seconds * 30), base = Math.floor(total / n);
+  return Array.from({ length: n }, (_, i) => base + (i >= n - (total - base * n) ? 1 : 0));
+};
+
+/** the beats inside each shot are fractions of that shot (mirrored by story.ts and the score later) */
+export const shotLength = (seconds: number) => shotFrames(seconds)[0];
+
+/** the frame length of every scene of a storyboard: rounded scene seconds, with the last scene absorbing the rounding
+ *  so the scenes add up to exactly round(seconds * 30) frames (what the score's `shots` list stores) */
+export const sceneFrames = (scenes: { seconds: number }[], seconds: number): number[] => {
+  const total = Math.round(seconds * 30);
+  if (!scenes.length) return [];
+  const out = scenes.map((s, i) => (i < scenes.length - 1 ? Math.max(1, Math.round(s.seconds * 30)) : 0));
+  const rest = total - out.slice(0, -1).reduce((a, b) => a + b, 0);
+  out[out.length - 1] = Math.max(1, rest);
+  return out;
+};

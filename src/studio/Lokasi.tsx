@@ -1,9 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Player } from "@remotion/player";
 import { StudioFilm, studioFrames } from "../../templates/studio/StudioFilm";
-import { now } from "../../templates/studio/spec";
+import { defaultFlags, defaultWaktu, now } from "../../templates/studio/spec";
 import type { FilmProps, LocKind, LocationSpec, ScriptSpec, Waktu } from "../../templates/studio/spec";
 import { Field } from "./ui";
+
+const KINDS: { id: LocKind; label: string }[] = [
+  { id: "sawah", label: "sawah / kampung" },
+  { id: "pasar", label: "pasar" },
+  { id: "kamar", label: "kamar tidur" },
+  { id: "gang", label: "gang komplek" },
+  { id: "sekolah", label: "sekolah / gerbang" },
+];
 import { idFor, parseLocation } from "./parse";
 import type { Library } from "./api";
 import { deleteDoc, saveDoc } from "./api";
@@ -158,12 +166,11 @@ export const Lokasi: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                       touch();
                       set({
                         kind,
-                        waktu: draft.waktu,
-                        props: { ...draft.props, padi: kind === "sawah" && draft.props.padi, los: kind === "pasar" ? Math.max(2, draft.props.los) : 0 },
+                        waktu: defaultWaktu(kind),
+                        props: defaultFlags(kind),
                       });
                     }}>
-                      <option value="sawah">sawah / kampung</option>
-                      <option value="pasar">pasar</option>
+                      {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                     </select>
                   </Field>
                   <Field label="Waktu">
@@ -179,33 +186,57 @@ export const Lokasi: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 <div className="hr" />
                 <div className="lbl" style={{ marginBottom: 8 }}>Isi set</div>
                 <div className="row wrap">
-                  <label className="chip" style={{ cursor: "pointer" }}>
-                    <input type="checkbox" checked={draft.props.padi} disabled={pas}
-                      onChange={(e) => { touch(); setFlag({ padi: e.target.checked }); }} /> padi
-                  </label>
-                  <label className="chip" style={{ cursor: "pointer" }}>
-                    <input type="checkbox" checked={draft.props.warung}
-                      onChange={(e) => { touch(); setFlag({ warung: e.target.checked }); }} /> warung
-                  </label>
-                  <label className="chip" style={{ cursor: "pointer" }}>
-                    <input type="checkbox" checked={draft.props.bendera}
-                      onChange={(e) => { touch(); setFlag({ bendera: e.target.checked }); }} /> bendera
-                  </label>
+                  {draft.kind === "sawah" && (
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.padi}
+                        onChange={(e) => { touch(); setFlag({ padi: e.target.checked }); }} /> padi
+                    </label>
+                  )}
+                  {(draft.kind === "sawah" || draft.kind === "pasar" || draft.kind === "gang") && (
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.warung}
+                        onChange={(e) => { touch(); setFlag({ warung: e.target.checked }); }} /> warung
+                    </label>
+                  )}
+                  {draft.kind !== "kamar" && (
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.bendera}
+                        onChange={(e) => { touch(); setFlag({ bendera: e.target.checked }); }} /> bendera
+                    </label>
+                  )}
+                  {(draft.kind === "sawah" || draft.kind === "kamar") && (
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.jam !== false}
+                        onChange={(e) => { touch(); setFlag({ jam: e.target.checked }); }} /> jam dinding
+                    </label>
+                  )}
+                  {draft.kind === "sekolah" && (
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.papan !== false}
+                        onChange={(e) => { touch(); setFlag({ papan: e.target.checked }); }} /> papan nama
+                    </label>
+                  )}
                 </div>
 
                 <div className="grid2" style={{ marginTop: 14 }}>
-                  <Field label={`Rumah panggung · ${draft.props.rumah}`}>
-                    <input type="range" min={0} max={4} step={1} value={draft.props.rumah}
-                      onChange={(e) => { touch(); setFlag({ rumah: Number(e.target.value) }); }} />
-                  </Field>
-                  <Field label={`Los pasar · ${draft.props.los}`}>
-                    <input type="range" min={0} max={12} step={1} value={draft.props.los}
-                      onChange={(e) => { touch(); setFlag({ los: Number(e.target.value) }); }} />
-                  </Field>
-                  <Field label={`Palem · ${draft.props.palem}`}>
-                    <input type="range" min={0} max={10} step={1} value={draft.props.palem}
-                      onChange={(e) => { touch(); setFlag({ palem: Number(e.target.value) }); }} />
-                  </Field>
+                  {draft.kind !== "kamar" && draft.kind !== "pasar" && (
+                    <Field label={`${draft.kind === "gang" ? "Rumah di gang" : draft.kind === "sekolah" ? "Rumah warga" : "Rumah panggung"} · ${draft.props.rumah}`}>
+                      <input type="range" min={0} max={draft.kind === "gang" ? 9 : 4} step={1} value={draft.props.rumah}
+                        onChange={(e) => { touch(); setFlag({ rumah: Number(e.target.value) }); }} />
+                    </Field>
+                  )}
+                  {draft.kind === "pasar" && (
+                    <Field label={`Los pasar · ${draft.props.los}`}>
+                      <input type="range" min={0} max={12} step={1} value={draft.props.los}
+                        onChange={(e) => { touch(); setFlag({ los: Number(e.target.value) }); }} />
+                    </Field>
+                  )}
+                  {(draft.kind === "sekolah" || draft.kind === "gang" || draft.kind === "sawah") && (
+                    <Field label={`Palem · ${draft.props.palem}`}>
+                      <input type="range" min={0} max={10} step={1} value={draft.props.palem}
+                        onChange={(e) => { touch(); setFlag({ palem: Number(e.target.value) }); }} />
+                    </Field>
+                  )}
                   <Field label="Pemeran pratinjau">
                     <select value={actorId} onChange={(e) => { setActorId(e.target.value); setShown((s) => (s ? { ...s, actorId: e.target.value } : s)); }}>
                       <option value="">tanpa pemain</option>

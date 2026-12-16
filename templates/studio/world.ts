@@ -7,17 +7,17 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { staticFile } from "remotion";
 import { Batch, V, lam, prop, quad, boxGeo, Kit } from "./build";
-import { cloudHD } from "./paint";
-import { NOINK } from "./ink";
+import { cloudHD } from "./paint";import { NOINK } from "./ink";
 import { TONE, CHAR, untone, twoTone } from "./shade";
 import { LIGHTS, LOOK, LightPreset } from "./lights";
 import { Pool, Actor, Fx, stage, CamInfo } from "./cast";
-import { FPS, Timeline, makeTimeline } from "./story";
+import { FPS, Timeline, makeTimeline, shotsAt } from "./story";
 import type { FilmProps, LocationSpec } from "./spec";
 import {
   makeMats, Mats, groundQuad, bund, path, rumah, warung, lumbung, masjid, fence, laundry,
   palm, banana, bamboo, papaya, farmer, stook, clumpTex, strawClumpTex, los, keranjang, karung,
   lampu, smokeTex, discTex, haloTex, flagMat, signMat,
+  wallClock, windowPane, ranjang, nakas, dinding, potBunga, tiang, gerbang, tongSampah,
 } from "./kit";
 
 // ---------------- assets ----------------
@@ -36,10 +36,18 @@ export const loadKit = () => {
 
 const NEW_VOLCANO: [number, number, number, number, number, number] = [-460, -10, -1600, 330, 300, 1.25];
 
-export class World {
+/** axis box from a Batch (world.ts lays out whole sets with it: walls, beds, gates) */
+const box = (b: Batch, m: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tile = 0) =>
+  b.add(boxGeo(V(x0, y0, z0), V(x1, y1, z1), tile), m);
+
+class SetWorld {
   root = new THREE.Group();
   private tl: Timeline;
   private loc: LocationSpec;
+  /** a market or a gang: the fog closes at 900 m instead of the valley's 4200 */
+  private tight = false;
+  /** an interior (bedroom): the fog closes just past the walls so the sky does not bleed through */
+  private closed = false;
   private pool = new Pool();
   private actors: Actor[] = [];
   private fxs: Fx[] = [];
@@ -62,11 +70,14 @@ export class World {
     knockAt: number;
   } | null = null;
 
-  constructor(props: FilmProps, kit: Kit) {
+  constructor(props: FilmProps, kit: Kit, location?: LocationSpec) {
     this.tl = makeTimeline(props);
-    this.loc = props.location;
+    this.loc = location ?? props.location;
     const R = this.root, M: Mats = makeMats();
     const pas = this.loc.kind === "pasar";
+    // indoor and narrow sets: a short fog range keeps the lane's depth readable instead of fading into the horizon
+    this.tight = this.loc.kind === "pasar" || this.loc.kind === "gang";
+    this.closed = this.loc.kind === "kamar";
     // ---- sky + light ----
     this.skyMat = new THREE.ShaderMaterial({
       uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
@@ -116,8 +127,12 @@ export class World {
       m.layers.set(NOINK); this.clouds.push(m); R.add(m);
     }
     if (pas) this.buildPasar(kit, M);
+    else if (this.loc.kind === "kamar") this.buildKamar(M);
+    else if (this.loc.kind === "gang") this.buildGang(kit, M);
+    else if (this.loc.kind === "sekolah") this.buildSekolah(kit, M);
     else this.buildSawah(kit, M);
-    this.buildLapak(M);
+    // the chicken stall belongs to the primary set only (it is placed relative to the single-set cast timeline)
+    if (this.loc.id === props.location.id) this.buildLapak(M);
   }
 
   // ---------------- sets ----------------
@@ -320,6 +335,164 @@ export class World {
     this.mountain(R, [180, -6, -900, 260, 130, 1.15], M.ridge);
   }
 
+  /** Bima's bedroom: one wall behind (clock, window, door), the bed on the right, the alarm clock on a nightstand.
+   *  The set opens toward the camera, so the wide shot can see out of the door the kid is about to sprint through. */
+  private buildKamar(M: Mats) {
+    const R = this.root, f = this.loc.props, b = new Batch();
+    groundQuad(b, -8, 8, -6, 12, 0, 10, 10, M.plank);
+    dinding(b, 0, -3.0, 9.0, 2.9, 1.1, -2.2, M, M.plank);
+    // the other two walls, raked back so they read as a corner without crowding the camera
+    box(b, M.plank, -4.5, -4.34, 0, 2.9, -3.0, -6.0, 2);
+    box(b, M.plank, 4.34, 4.5, 0, 2.9, -3.0, -6.0, 2);
+    if (f.jam !== false) wallClock(b, 1.15, 2.2, -2.86, 0.46);
+    windowPane(b, -1.6, 1.0, -2.86, 1.5, 1.35, M);
+    ranjang(b, 2.35, 0, -1.55, 1.9, 2.3, M);
+    nakas(b, 0.72, 0, -2.45, M);
+    // a study desk in the near-left corner: books still closed, the chair pushed in
+    box(b, M.plank, -3.5, -1.9, 0.72, 0.78, -1.35, -0.45, 1);
+    for (const [dx, dz] of [[-3.42, -1.28], [-1.98, -1.28], [-3.42, -0.52], [-1.98, -0.52]] as const)
+      box(b, M.wood, dx - 0.04, dx + 0.04, 0, 0.72, dz - 0.04, dz + 0.04);
+    for (let i = 0; i < 4; i++) box(b, i % 2 ? M.clothRed : M.produceB, -3.3 + i * 0.28, -3.0 + i * 0.28, 0.78, 0.84, -1.05, -0.8, 0);
+    for (const [cx, cz] of [[-2.7, -0.4], [-2.9, 0.1]] as const) {
+      box(b, M.wood, cx - 0.24, cx + 0.24, 0.42, 0.47, cz - 0.22, cz + 0.22);
+      box(b, M.wood, cx - 0.22, cx - 0.16, 0, 0.42, cz - 0.2, cz + 0.2);
+      box(b, M.wood, cx + 0.16, cx + 0.22, 0, 0.42, cz - 0.2, cz + 0.2);
+      box(b, M.wood, cx - 0.22, cx + 0.22, 0.47, 1.0, cz + 0.14, cz + 0.2);
+    }
+    // the uniform that will be pulled on in a hurry, hung on a hook on the right wall
+    const uni = lam("sUniGrey", () => ({ color: "#a9aab0" }));
+    b.add(quad(V(4.28, 1.5, -0.9), V(4.28, 1.5, 0.1), V(4.28, 2.35, 0.15), V(4.28, 2.35, -0.85)), uni);
+    b.add(quad(V(4.26, 1.5, 0.05), V(4.26, 1.5, 0.95), V(4.26, 2.3, 0.95), V(4.26, 2.25, 0.1)), M.clothWhite);
+    b.build(R);
+  }
+
+  /** the komplek's gang: a narrow lane walled in by two rows of houses, gates, laundry lines, poles and wires,
+   *  with the school roof just showing over the far end */
+  private buildGang(kit: Kit, M: Mats) {
+    const R = this.root, f = this.loc.props, b = new Batch();
+    groundQuad(b, -40, 40, -120, 40, 0, 22, 60, M.dirt);
+    path(b, [[0, 24], [0.4, 10], [-0.3, -6], [0.2, -30], [0, -70]], 3.0, 0.02, M.stone);
+    b.build(R);
+    this.weeds(R, true);
+
+    const vb = new Batch();
+    const paint = ["#c9b49a", "#b8c6c0", "#d6c3a8", "#c2b3c9", "#cbb9a3"];
+    const n = Math.max(0, Math.min(9, f.rumah || 5));
+    for (let i = 0; i < n; i++) {
+      const z = 2.5 - i * 4.6, side = i % 2 ? 1 : -1;
+      // a one-storey house front along the lane: wall, gate, window, small awning
+      const x0 = side * 2.6, x1 = side * 6.4;
+      const mat = lam(`sGangWall${i % 5}`, () => ({ color: paint[i % 5] }));
+      box(vb, mat, Math.min(x0, x1), Math.max(x0, x1), 0, 2.7, z - 2.0, z + 2.0, 3);
+      box(vb, M.tile, Math.min(x0, x1) - 0.25, Math.max(x0, x1) + 0.25, 2.7, 2.95, z - 2.2, z + 2.2, 2);
+      // gate + window on the lane face
+      box(vb, M.dark, side * 2.6 - 0.03, side * 2.6 + 0.03, 0, 2.0, z - 0.9, z + 0.1, 0);
+      box(vb, M.wood, side * 2.6 - 0.03, side * 2.6 + 0.03, 2.0, 2.1, z - 1.0, z + 0.2, 0);
+      box(vb, M.dark, side * 2.6 - 0.03, side * 2.6 + 0.03, 1.1, 1.9, z + 0.7, z + 1.7, 0);
+      box(vb, M.plank, side * 2.6 - 0.16, side * 2.6, 1.0, 1.05, z + 0.62, z + 1.78, 0);
+      // a pot of flowers by the gate
+      potBunga(vb, side * 2.25, 0, z + 1.15, 1.0 + (i % 3) * 0.12, M);
+    }
+    for (let i = 0; i < 4; i++) tiang(vb, i % 2 ? 2.15 : -2.15, 1.0 - i * 6.2, 7.2 + (i % 2) * 0.4, M);
+    laundry(vb, -2.4, 0, -3.2, M);
+    laundry(vb, 2.4, 0, -13.0, M);
+    // washing lines across the lane, high enough to clear a sprinting schoolboy
+    for (const [z, y] of [[-6.4, 3.5], [-16.2, 3.6]] as const) {
+      vb.add(new THREE.CylinderGeometry(0.015, 0.015, 5.0, 4).rotateZ(Math.PI / 2), M.wood, new THREE.Matrix4().makeTranslation(0, y, z));
+      for (let k = 0; k < 3; k++)
+        vb.add(quad(V(-1.4 + k * 1.3, y, z), V(-0.6 + k * 1.3, y, z), V(-0.6 + k * 1.3, y - 0.55, z + 0.05), V(-1.4 + k * 1.3, y - 0.55, z + 0.05)), k % 2 ? M.clothRed : M.clothWhite);
+    }
+    // a row of motorbikes parked against the right wall, the way a gang always is
+    for (let i = 0; i < 3; i++) {
+      const x = 1.62, z = -1.2 - i * 1.0;
+      for (const wz of [-0.42, 0.42]) vb.add(new THREE.TorusGeometry(0.26, 0.09, 6, 12), M.dark, new THREE.Matrix4().makeTranslation(x, 0.26, z + wz));
+      box(vb, M.clothRed, x - 0.14, x + 0.14, 0.42, 0.78, z - 0.36, z + 0.36, 0);
+      box(vb, M.dark, x - 0.1, x + 0.1, 0.78, 0.88, z - 0.3, z + 0.3, 0);
+    }
+    if (f.bendera) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 5.6, 8), M.wood);
+      pole.position.set(-2.3, 2.8, -9.5); pole.castShadow = true; R.add(pole);
+      this.flag = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.85, 12, 1), flagMat());
+      this.flag.position.set(-1.62, 4.95, -9.45); this.flag.castShadow = true; this.flag.frustumCulled = false;
+      R.add(this.flag);
+    }
+    // other houses behind, slowly receding: the lane does not end in a void
+    const rr = (() => { let s = this.loc.seed * 733 + 11; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; })();
+    for (let i = 0; i < 10; i++) {
+      const z = -24 - i * 5.5, x = (i % 2 ? 1 : -1) * (5.6 + rr() * 1.5);
+      const mat = lam(`sGangWall${(i + 2) % 5}`, () => ({ color: paint[(i + 2) % 5] }));
+      box(vb, mat, x - 2.4, x + 2.4, 0, 2.8, z - 2.1, z + 2.1, 3);
+      box(vb, M.tile, x - 2.6, x + 2.6, 2.8, 3.05, z - 2.3, z + 2.3, 2);
+      box(vb, M.dark, x - (x > 0 ? 2.43 : -2.37) - 0.03, x - (x > 0 ? 2.43 : -2.37) + 0.03, 0, 1.9, z - 0.7, z + 0.2, 0);
+    }
+    const trees = ["tree_oak", "tree_fat", "tree-high-round", "tree"];
+    for (let i = 0; i < 12; i++) prop(vb, kit, trees[i % 4], -14 + rr() * 28, 0, -52 - rr() * 12, 7 + rr() * 4, rr() * 6);
+    for (let i = 0; i < 6; i++) prop(vb, kit, "hedge", -9 + rr() * 18, 0, -40 - rr() * 8, 1.0 + rr() * 0.4, rr() * 6);
+    vb.build(R);
+    this.mountain(R, [120, -6, -760, 220, 100, 1.2], M.ridge);
+  }
+
+  /** SMA 1 Nusantara: the gate (closed or open), a flagged yard, the school's front block behind it */
+  private buildSekolah(kit: Kit, M: Mats) {
+    const R = this.root, f = this.loc.props, b = new Batch();
+    // the school yard, raked back from the camera's side to the gate, and the lane beyond it
+    groundQuad(b, -60, 60, -90, 50, 0, 30, 40, M.grass);
+    path(b, [[0, 30], [0, 6], [0, -8]], 4.2, 0.02, M.stone);
+    b.build(R);
+
+    const vb = new Batch();
+    gerbang(vb, 0, -1.4, 7.0, M, "SMA 1 NUSANTARA", f.gerbangTutup === true);
+    // perimeter wall running off both pillars
+    box(vb, M.stone, -30, -3.5, 0, 2.2, -1.3, -0.9, 1);
+    box(vb, M.stone, 3.5, 30, 0, 2.2, -1.3, -0.9, 1);
+    // a school block behind it, and the real gate: a roof, a row of windows and the name over the arch
+    const wall = lam("sSchoolWall", () => ({ color: "#e4dcc8" }));
+    box(vb, wall, -11, 11, 0, 7.2, -14, -7, 3);
+    box(vb, M.tile, -12.0, 12.0, 7.2, 8.6, -15.0, -6.0, 3);
+    for (const y of [1.6, 4.6]) for (let i = 0; i < 6; i++) {
+      const x = -9.2 + i * 3.7;
+      box(vb, M.dark, x - 0.75, x + 0.75, y, y + 1.7, -7.05, -6.98, 0);
+      box(vb, M.plank, x - 0.85, x + 0.85, y - 0.08, y, -7.1, -6.95, 0);
+    }
+    box(vb, M.dark, -1.2, 1.2, 0, 2.6, -7.05, -6.98, 0);
+    box(vb, M.plank, -1.0, 1.0, 2.6, 3.2, -7.2, -6.95, 0);
+    const sg = new THREE.PlaneGeometry(6.4, 1.0);
+    vb.add(sg, signMat("SMA 1 NUSANTARA", "BERBUAT BAIK UNTUK NEGARA"), new THREE.Matrix4().makeTranslation(0, 6.0, -6.96));
+    // flag pole in the yard, and the ceremonial line of potted plants along the walk
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 8.0, 8), M.plank);
+    pole.position.set(-4.6, 4.0, -4.0); pole.castShadow = true; R.add(pole);
+    if (f.bendera) {
+      this.flag = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.35, 14, 1), flagMat());
+      this.flag.position.set(-3.53, 7.1, -3.95); this.flag.castShadow = true; this.flag.frustumCulled = false;
+      R.add(this.flag);
+    }
+    for (let i = 0; i < 5; i++) {
+      potBunga(vb, -2.6, 0, 1.0 - i * 1.5, 1.2, M);
+      potBunga(vb, 2.6, 0, 1.0 - i * 1.5, 1.2, M);
+    }
+    tongSampah(vb, 2.9, 0, -0.2, M);
+    tongSampah(vb, 2.9, 0, -1.4, M);
+    // a couple of parked cars beyond the gate, and palms along the fence
+    for (const [cx, cz, col] of [[12.5, -4.4, "#8f4a42"], [-12.0, -4.6, "#3f5f7a"]] as const) {
+      const body = lam(`sCar${col}`, () => ({ color: col }));
+      box(vb, body, cx - 1.0, cx + 1.0, 0.42, 0.95, cz - 2.0, cz + 2.0, 0);
+      box(vb, body, cx - 0.85, cx + 0.85, 0.95, 1.5, cz - 1.1, cz + 1.1, 0);
+      for (const [wx, wz] of [[-1.0, -1.3], [1.0, -1.3], [-1.0, 1.3], [1.0, 1.3]] as const)
+        vb.add(new THREE.TorusGeometry(0.3, 0.11, 6, 12), M.dark, new THREE.Matrix4().makeTranslation(cx + wx, 0.3, cz + wz));
+    }
+    palm(vb, -16.0, 0, 4.0, 10.0, 0.12, 3, M);
+    palm(vb, 17.5, 0, 3.0, 9.5, -0.1, 9, M);
+    const rr = (() => { let s = this.loc.seed * 409 + 5; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; })();
+    const trees = ["tree_oak", "tree_default", "tree_fat", "tree-high-round"];
+    for (let i = 0; i < 14; i++) prop(vb, kit, trees[i % 4], -30 + rr() * 60, 0, -26 - rr() * 10, 8 + rr() * 4, rr() * 6);
+    // the hedges flank the entry walk (clear of the gate, the kids and the camera's push-in)
+    for (let i = 0; i < 8; i++) prop(vb, kit, "hedge", (i % 2 ? 1 : -1) * (5.2 + rr() * 8), 0, 0.4 + rr() * 1.6, 0.9 + rr() * 0.3, rr() * 6);
+    vb.build(R);
+    // the yard's grass tufts, clear of the walk between the gate and the front door
+    this.weeds(R, true);
+    this.mountain(R, [200, -6, -900, 280, 120, 1.15], M.ridge);
+  }
+
   /** the script's chicken stall: table, cloth, chopping board, basin of raw chicken, painted sign above the vendor */
   private buildLapak(M: Mats) {
     const sp = this.tl.props.script.set?.find((s) => s.kind === "lapak-ayam");
@@ -328,8 +501,7 @@ export class World {
     const grp = new THREE.Group();
     // stand the counter where the vendor actually is when the sale happens, so a vendor who walks in still ends up behind
     // it (their script `at` is only the start of the walk)
-    const at = lead.at(sp.knockAt ?? this.tl.shotLen / FPS);
-    grp.position.set(at[0], 0, at[2] + 0.68);
+    const at = lead.at(sp.knockAt ?? this.tl.shotLen / FPS);    grp.position.set(at[0], 0, at[2] + 0.68);
     this.root.add(grp);
 
     const b = new Batch();
@@ -472,7 +644,7 @@ export class World {
   }
 
   /** short dry tufts over the packed earth: keeps the market floor from reading as a flat plane */
-  private weeds(R: THREE.Object3D) {
+  private weeds(R: THREE.Object3D, keepClear = false) {
     const tex = strawClumpTex();
     const mat = twoTone(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide }));
     const planes = [0, Math.PI / 3, (2 * Math.PI) / 3].map((a) => {
@@ -488,10 +660,11 @@ export class World {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
     let i = 0, guard = 0;
     while (i < N && guard++ < N * 6) {
-      const x = -18 + rr() * 36, z = -3.0 + rr() * 20;
+      const x = keepClear ? -7 + rr() * 14 : -18 + rr() * 36;
+      const z = keepClear ? -2 + rr() * 20 : -3.0 + rr() * 20;
       // keep the walking lane and the stall fronts clear
       const lx = 0.4 - 0.05 * z;
-      if (Math.abs(x - lx) < 1.1) continue;
+      if (Math.abs(x - lx) < (keepClear ? 1.6 : 1.1)) continue;
       const sc = 0.09 + rr() * 0.11;
       pos.set(x, 0, z); q.setFromAxisAngle(V(0, 1, 0), rr() * 6.28); scl.set(sc * (1 + rr() * 0.6), sc, sc);
       im.setMatrixAt(i, m4.compose(pos, q, scl));
@@ -527,11 +700,11 @@ export class World {
 
   update(f: number, cam: THREE.PerspectiveCamera, scene: THREE.Scene) {
     const tl = this.tl;
-    const id = Math.min(3, Math.floor(f / tl.shotLen) + 1), t = f / FPS;
+    const id = shotsAt(tl, f), t = f / FPS;
     const s = tl.shots[id - 1], light = s.light, L = LIGHTS[light];
     // ---- camera ----
     const c = tl.camAt(id, f);
-    cam.position.set(...c.pos); cam.up.set(0, 1, 0); cam.lookAt(...c.look); cam.rotateZ(c.roll);
+    cam.position.set(...c.pos); cam.up.set(...(c.up ?? [0, 1, 0])); cam.lookAt(...c.look); cam.rotateZ(c.roll);
     cam.fov = c.fov; cam.near = 0.2; cam.far = 8000; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     const focus = V(...c.look), dist = cam.position.distanceTo(focus);
     cam.layers.enable(NOINK);
@@ -556,7 +729,13 @@ export class World {
     const e = K.sky.e.map((deg) => THREE.MathUtils.degToRad(deg));
     su.e.value.set(e[1], e[2], e[3], e[4]);
     this.sky.position.copy(cam.position);
-    untone(L.fog, this.fog.color); this.fog.near = 46; this.fog.far = this.loc.kind === "pasar" ? 900 : 4200;
+    untone(L.fog, this.fog.color);
+    this.fog.near = this.closed ? 14 : 46;
+    // a narrow lane closes at ~42 m; the far end is open sky, so past the fog range the ground and the far blocks must
+    // fade into the same colour instead of blending toward the distant background (which is what put a grey haze behind
+    // the close shots). Fogging to the sky's horizon colour does it with no extra work.
+    this.fog.far = this.closed ? 70 : this.tight ? 900 : 4200;
+    if (this.tight) this.fog.color.lerp(new THREE.Color("#e9dcc6"), 0.55);
     scene.fog = this.fog; scene.background = null;
     const showSun = light !== "day";
     this.sunDisc.visible = this.sunHalo.visible = showSun;
@@ -594,7 +773,7 @@ export class World {
     }
     // ---- cast ----
     const right = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0);
-    const st = stage(tl, t, { pos: cam.position, right });
+    const st = stage(tl, t, { pos: cam.position, right, sun: sunDir });
     this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const tint = light === "golden" ? "#ffcf9e" : light === "morning" ? "#ffe6c4" : "#ffffff";
     let ai = 0;
@@ -606,9 +785,16 @@ export class World {
       const [w, h, kk] = p.size ?? [300, 500, 0.5];
       a.r = this.pool.req(p.key, w, h, kk, p.draw);
       a.mesh.visible = true;
-      a.mesh.position.set(p.x, p.y, p.z);
-      a.mesh.rotation.set(0, p.yaw ?? Math.atan2(cam.position.x - p.x, cam.position.z - p.z), p.roll ?? 0);
-      a.mesh.scale.set(p.mirror ? -sc2 : sc2, sc2, sc2);
+      if (p.flat) {
+        // lying card on the ground plane (overhead sleeper): design-up (+y) points to -z, head toward the headboard
+        a.mesh.position.set(p.x, p.y, p.z);
+        a.mesh.rotation.set(-Math.PI / 2, 0, 0);
+        a.mesh.scale.set(sc2, sc2, sc2);
+      } else {
+        a.mesh.position.set(p.x, p.y, p.z);
+        a.mesh.rotation.set(0, p.yaw ?? Math.atan2(cam.position.x - p.x, cam.position.z - p.z), p.roll ?? 0);
+        a.mesh.scale.set(p.mirror ? -sc2 : sc2, sc2, sc2);
+      }
       if (a.mat.emissiveMap) a.mat.emissive.set(tint);
       a.mesh.castShadow = L.actorShadow;
       used.push(a);
@@ -658,5 +844,36 @@ export class World {
     for (const a of used) a.bind();
     for (const e of fused) e.bind();
     return focus;
+  }
+}
+
+/** the studio world of a film: one complete lit set per distinct location (a multi-scene film cuts between them),
+ *  with only the current shot's set visible so its lights, sky and fog are the ones that apply */
+export class World {
+  root = new THREE.Group();
+  private tl: Timeline;
+  private sets = new Map<string, SetWorld>();
+  private active: SetWorld | null = null;
+  constructor(props: FilmProps, kit: Kit) {
+    this.tl = makeTimeline(props);
+    const seen = new Set<string>();
+    for (const loc of [props.location, ...(props.locations ?? [])]) {
+      if (seen.has(loc.id)) continue;
+      seen.add(loc.id);
+      const w = new SetWorld(props, kit, loc);
+      w.root.visible = false;
+      this.sets.set(loc.id, w);
+      this.root.add(w.root);
+    }
+  }
+  update(f: number, cam: THREE.PerspectiveCamera, scene: THREE.Scene) {
+    const shot = this.tl.shots[Math.max(0, shotsAt(this.tl, f) - 1)] ?? this.tl.shots[0];
+    const w = this.sets.get(shot.locationId) ?? (this.sets.values().next().value as SetWorld | undefined);
+    if (!w) return new THREE.Vector3();
+    if (this.active !== w) {
+      for (const s of this.sets.values()) s.root.visible = s === w;
+      this.active = w;
+    }
+    return w.update(f, cam, scene);
   }
 }

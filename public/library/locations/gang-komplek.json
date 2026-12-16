@@ -1,0 +1,17 @@
+{
+  "id": "gang-komplek",
+  "name": "Gang Komplek",
+  "kind": "gang",
+  "waktu": "pagi",
+  "seed": 6,
+  "prompt": "Gang komplek sempit diapit rumah pagar, jemuran, tiang listrik, dan motor parkir, sekolah terlihat di ujung",
+  "props": {
+    "padi": false,
+    "warung": true,
+    "bendera": false,
+    "rumah": 6,
+    "los": 0,
+    "palem": 0
+  },
+  "createdAt": "2026-12-16T07:00:00.000Z"
+}

@@ -3,9 +3,9 @@
 // so the same document always produces the same person, at any camera distance (the pool picks a resolution tier).
 import * as THREE from "three";
 import {
-  Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow,
+  Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow, fxSplash, fxRing, topSleep,
 } from "./toon";
-import { FPS, Timeline, clamp01, actionsOf } from "./story";
+import { FPS, Timeline, clamp01, actionsOf, SceneRun } from "./story";
 import { NOINK } from "./ink";
 import { cardShade, blobMaterial, CARD_K } from "./cardshade";
 import type { Action } from "./spec";
@@ -102,6 +102,8 @@ export class Fx {
 export type Place = {
   key: string; draw: (p: Pen) => void; x: number; y: number; z: number;
   scale?: number; mirror?: boolean; yaw?: number; geo?: "body"; roll?: number; size?: [number, number, number];
+  /** lies flat on the ground plane (top-down sleeping card) instead of standing as a lit billboard */
+  flat?: boolean;
 };
 export type FxPlace = { key: string; cw: number; ch: number; draw: (p: Pen) => void; x: number; y: number; z: number; w: number; h: number; flat?: boolean; rot?: number; soft?: boolean };
 export type CamInfo = { pos: THREE.Vector3; right: THREE.Vector3; sun?: THREE.Vector3 };
@@ -266,10 +268,52 @@ const actOf = (a: Action, u: number, t: number) => {
       tilt = 1.3 + 0.8 * Math.sin(2 * Math.PI * 1.2 * t);
       look = -0.22;
       break;
-    case "berlari":
-      expr = "grin";
+    case "berlari":      expr = "grin";
       headTilt = -3;
       tilt = 2.6;
+      break;
+    case "bangun":
+      // just woken: eyes still half shut, sitting up straighter and straighter
+      expr = settle > 0.2 ? "nervous" : "dazed";
+      headTilt = -3 + 3 * settle;
+      tilt = 0.5 * Math.sin(2 * Math.PI * 0.3 * t);
+      look = 0.02;
+      break;
+    case "panik":
+      // the clock has registered: eyes wide, the whole body jittering
+      expr = "shock";
+      tilt = 2.2 * Math.sin(2 * Math.PI * 1.9 * t);
+      headTilt = -2;
+      look = 0.1;
+      break;
+    case "mandi":
+      // the fastest shower in the school's history: eyes shut, scrubbing hard
+      expr = "pained";
+      tilt = 3.0 * Math.sin(2 * Math.PI * 2.6 * t);
+      headTilt = 2;
+      look = 0;
+      break;
+    case "berpakaian":
+      // pulling the collar through: an arm up at the neck, the body twisting into the shirt
+      expr = "nervous";
+      tilt = 2.0 * Math.sin(2 * Math.PI * 1.2 * t);
+      headTilt = -2;
+      look = 0.16;
+      pose = "reach";
+      break;
+    case "finish":
+      // crossing the line with both arms up like a marathon winner who does not know the race was cancelled
+      expr = settle > 0.4 ? "grin" : "shock";
+      wave = -2.75 + 0.12 * Math.sin(2 * Math.PI * 2.2 * t);
+      headTilt = -6;
+      look = -0.08;
+      break;
+    case "tertunduk":
+      // the truth lands: head lowered, eyes downcast, sheepish
+      expr = "sheepish";
+      headTilt = 5;
+      tilt = 0.4;
+      look = -0.22;
       break;
     case "berjalan":
       expr = "smile_closed";
@@ -293,6 +337,61 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
   findSun(cam, SUN);
   const u = clamp01(t / Math.max(0.001, tl.totalSeconds));
 
+  // ---- storyboard scenes: each scene brings its own cast, blocking and effects; nobody from another scene is on set ----
+  const run = tl.scenes[si];
+  if (run && shot.scene) {
+    const lt = Math.max(0, t - shot.a / FPS), castT = Math.min(lt, run.sec);
+    const fxList = run.scene.fx ?? [];
+    for (const ev of fxList) {
+      if (ev.kind !== "ciprat") continue;
+      const dt = lt - ev.at;
+      if (dt < 0 || dt > 1.45) continue;
+      const who = run.places.find((x) => x.ch.id === run.scene.focusCharacterId) ?? run.lead;
+      const c = who ? who.at(castT) : ([0, 0, 0] as [number, number, number]);
+      const k = clamp01(dt / 1.4);
+      out.fx.push({
+        key: `fxSplash|${q(k, 24)}`, cw: 800, ch: 800, draw: (pen) => fxSplash(pen, k),
+        x: c[0] + 0.1 * (ev.side ?? 1), y: 1.34, z: c[2] + 0.72, w: 2.7, h: 2.7, rot: 0,
+      });
+    }
+    for (const pl of run.places) {
+      if (!pl.show(castT)) continue;
+      const e = pl.e, ch = pl.ch, at = pl.at(castT), sc = ch.scale ?? 1;
+      let act: Action = e.action;
+      // the bucket has landed: the runner recoils, soaked, and drips through the rest of the scene
+      if (act !== "tidur" && fxList.some((ev) => ev.kind === "ciprat" && lt >= ev.at + 0.3)) act = "takut";
+      const tw = tl.props.script.twist;
+      if (tw && e.characterId === tw.characterId && t >= tw.at) act = tw.action;
+      if (act === "tidur") {
+        // flat on the mattress, seen from straight above (camera `atas`): the card lies in the ground plane, head to -z
+        const st = Math.round(castT * 30) / 30;
+        const [w, h, kk] = tier(Math.max(1, cam.pos.distanceTo(tmp.set(at[0], 0.7, at[2])) / sc));
+        out.places.push({
+          key: `T|${ch.id}|${ch.seed}|${st.toFixed(3)}`, x: at[0], y: 0.84, z: at[2] + 475 * SU * sc, scale: sc, flat: true,
+          size: [w, h, kk], draw: (pen) => topSleep(pen, ch.outfit, { t: st, seed: ch.seed }),
+        });
+        continue;
+      }
+      const moving = act === "berjalan" || act === "berlari" || act === "finish" || act === "mandi";
+      const isRun = act === "berlari" || act === "finish";
+      const speed = isRun ? 2.6 : act === "mandi" ? 4.2 : 1.65;
+      const phase = moving ? q((lt * speed) % 1, 120) : 0;
+      const { expr, headTilt, tilt, look, wave, pose } = actOf(act, u, lt);
+      const blink = lidAt(t, 31 + run.index * 13 + out.places.length * 7);
+      const fo: FrontOpts = {
+        mode: moving ? (isRun || act === "mandi" ? "march" : "stroll") : "stand",
+        expr: act === "berlari" ? "nervous" : expr,   // a storyboard sprint is a panic run, not a victory lap
+        headTilt, tilt, look, wave, pose,
+        blink, facing: e.facing, lift: isRun ? 70 : act === "mandi" ? 80 : 55, phase,
+        prop: act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
+      };
+      out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1], at[2],
+        { side: false, mirror: false }, fo, {}, sc));
+      blob(out, at[0], at[1], at[2], sc);
+    }
+    return out;
+  }
+
   // a scripted stall knock: the culprit freezes, the witnesses gasp, then everyone settles into the reaction the
   // next shot already asks for, so the cut into the last shot lands on a pose the story has earned
   const knockAt = tl.props.script.set?.find((s) => s.kind === "lapak-ayam")?.knockAt;
@@ -304,10 +403,11 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
   tl.cast.forEach((cp, i) => {
     const e = cp.entry, ch = cp.ch;
     const at = cp.at(t);
-    let act = actionsOf(e)[si] ?? e.action;
+    const acts = tl.actsOf(e);
+    let act = acts[si] ?? e.action;
     let back = 0;
     if (knockAt !== undefined && si === knockShot && t >= knockAt) {
-      const next = actionsOf(e)[Math.min(2, si + 1)];
+      const next = acts[Math.min(acts.length - 1, si + 1)];
       const settleInto = (delay: number, fallback: Action) => {
         if (t < knockAt + delay) { act = "kaget"; return; }
         act = next === "takut" || next === "malu" || next === "marah" || next === "kaget" ? next : fallback;
@@ -322,16 +422,16 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
     const tw = tl.props.script.twist;
     if (tw && e.characterId === tw.characterId && t >= tw.at) act = tw.action;
     const x = at[0], z = at[2] + back;
-    const moving = act === "berjalan" || act === "berlari";
-    const run = act === "berlari";
-    const speed = run ? 2.6 : 1.65;
+    const moving = act === "berjalan" || act === "berlari" || act === "panik" || act === "finish" || act === "mandi";
+    const run = act === "berlari" || act === "panik" || act === "finish";
+    const speed = run ? 2.6 : act === "mandi" ? 4.2 : 1.65;
     const phase = moving ? q((t * speed) % 1, 120) : 0;
     const { expr, headTilt, tilt, look, wave, pose } = actOf(act, u, t);
     const blink = lidAt(t, 31 + i * 7);
     const fo: FrontOpts = {
-      mode: moving ? (run ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave, pose,
+      mode: moving ? (run || act === "mandi" ? "march" : "stroll") : "stand", expr, headTilt, tilt, look, wave, pose,
       reach: act === "usil" ? lean : undefined,
-      blink, facing: e.facing, lift: run ? 70 : 55, phase,
+      blink, facing: e.facing, lift: run ? 70 : act === "mandi" ? 80 : 55, phase,
       prop: act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
     };
     // the packs keep every speaker in the front drawing (profile is only for a hero turn): a library character is

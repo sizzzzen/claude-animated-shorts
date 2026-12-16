@@ -541,15 +541,20 @@ const studioLibrary = () => ({
             const { id } = await readBody(req);
             const script = readKind<ScriptSpec>("scripts").find((s) => s.id === id);
             if (!script) return send(res, 404, { error: "naskah tidak ada" });
-            const location = readKind<LocationSpec>("locations").find((l) => l.id === script.locationId);
+            const allLocations = readKind<LocationSpec>("locations");
+            const sceneLocIds = (script.scenes ?? []).map((s) => s.locationId);
+            const location = allLocations.find((l) => l.id === script.locationId) ?? allLocations.find((l) => l.id === sceneLocIds[0]);
             if (!location) return send(res, 404, { error: "lokasi naskah tidak ada" });
-            const characters = readKind<CharacterSpec>("characters").filter((c) => script.cast.some((e) => e.characterId === c.id));
+            const locations = [location, ...allLocations.filter((l) => l.id !== location.id && sceneLocIds.includes(l.id))];
+            const castIds = new Set(script.cast.map((e) => e.characterId));
+            for (const s of script.scenes ?? []) for (const c of s.cast) castIds.add(c.characterId);
+            const characters = readKind<CharacterSpec>("characters").filter((c) => castIds.has(c.id));
             // synthesize the comedy score next to the payload so the preview player has sound too
             const { audio, error: scoreError } = scoreAudio(script.id);
             // re-read after scoring: studio_score.py stores dialog[].dur (measured line lengths) in the script file, so
             // both the payload and the dashboard preview pick up caption timings that match the synthesized voices
             const scored = readKind<ScriptSpec>("scripts").find((s) => s.id === id) ?? script;
-            const props: FilmProps = { script: scored, location, characters, ...(audio ? { audio } : {}) };
+            const props: FilmProps = { script: scored, location, locations, characters, ...(audio ? { audio } : {}) };
             fs.mkdirSync(path.join(LIB, "films"), { recursive: true });
             fs.writeFileSync(path.join(LIB, "films", `${script.id}.json`), `${JSON.stringify(props, null, 2)}\n`);
             return send(res, 200, {

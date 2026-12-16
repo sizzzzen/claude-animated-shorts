@@ -25,9 +25,16 @@ const read = (kind) =>
 
 let script = read("scripts").find((s) => s.id === id);
 if (!script) { console.error(`naskah "${id}" tidak ada di ${LIB}/scripts`); process.exit(1); }
-const location = read("locations").find((l) => l.id === script.locationId);
+const locs = read("locations");
+const location = locs.find((l) => l.id === script.locationId);
 if (!location) { console.error(`lokasi "${script.locationId}" tidak ada di ${LIB}/locations`); process.exit(1); }
-const characters = read("characters").filter((c) => script.cast.some((e) => e.characterId === c.id));
+// a storyboard script can cut between several sets: every scene location joins the payload, and every actor any
+// scene casts (not just the primary `cast` list)
+const sceneLocs = (script.scenes ?? []).map((s) => locs.find((l) => l.id === s.locationId)).filter(Boolean);
+const locations = [location, ...locs.filter((l) => l.id !== location.id && sceneLocs.some((s) => s.id === l.id))];
+const ids = new Set((script.cast ?? []).map((e) => e.characterId));
+for (const s of script.scenes ?? []) for (const c of s.cast ?? []) ids.add(c.characterId);
+const characters = read("characters").filter((c) => ids.has(c.id));
 
 // the comedy score: synthesized offline from the script JSON, written to public/library/audio/<id>.wav
 let audio;
@@ -47,7 +54,7 @@ if (!noScore) {
 const films = path.join(LIB, "films");
 fs.mkdirSync(films, { recursive: true });
 const propsFile = path.join(films, `${id}.json`);
-fs.writeFileSync(propsFile, `${JSON.stringify({ script, location, characters, ...(audio ? { audio } : {}) }, null, 2)}\n`);
+fs.writeFileSync(propsFile, `${JSON.stringify({ script, location, locations, characters, ...(audio ? { audio } : {}) }, null, 2)}\n`);
 
 const outFile = path.join("out", "naskah", `${id}.mp4`);
 fs.mkdirSync(path.dirname(outFile), { recursive: true });

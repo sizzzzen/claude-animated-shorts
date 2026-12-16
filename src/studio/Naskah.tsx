@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Player } from "@remotion/player";
 import { StudioFilm, studioFrames } from "../../templates/studio/StudioFilm";
-import { ACTIONS, TONES, now } from "../../templates/studio/spec";
-import type { Action, CastEntry, DialogLine, DialogTone, FilmProps, ScriptSpec, SetPiece } from "../../templates/studio/spec";
+import { ACTIONS, CAMERAS, TONES, now, shotCountOf } from "../../templates/studio/spec";
+import type {
+  Action, CameraRecipe, CastEntry, DialogLine, DialogTone, FilmProps, FocusObject, LocationSpec, SceneCast, SceneFx,
+  SceneSpec, ScriptSpec, SetPiece,
+} from "../../templates/studio/spec";
 import { Field } from "./ui";
 import { idFor, parseScript } from "./parse";
 import type { FilmJob, Library } from "./api";
@@ -11,18 +14,23 @@ import { keep } from "./keep";
 
 /** audio forces/removes the score (undefined = use the library's list of synthesized scores) */
 const filmFor = (script: ScriptSpec, lib: Library, audio?: string | null): FilmProps | null => {
-  const location = lib.locations.find((l) => l.id === script.locationId) ?? lib.locations[0];
+  // every scene brings its own set and cast; `cast` stays the film-wide union used for props and dialogue
+  const sceneLocs = (script.scenes ?? [])
+    .map((s) => lib.locations.find((l) => l.id === s.locationId))
+    .filter((l): l is LocationSpec => !!l);
+  const location = lib.locations.find((l) => l.id === script.locationId) ?? sceneLocs[0] ?? lib.locations[0];
   if (!location) return null;
-  const characters = lib.characters.filter((c) => script.cast.some((e) => e.characterId === c.id));
+  const ids = new Set(script.cast.map((c) => c.characterId));
+  for (const s of script.scenes ?? []) for (const c of s.cast) ids.add(c.characterId);
+  const characters = lib.characters.filter((c) => ids.has(c.id));
+  const locations = [location, ...lib.locations.filter((l) => l.id !== location.id && sceneLocs.some((s) => s.id === l.id))];
   const a = audio !== undefined ? audio : script.id && lib.audio?.includes(script.id) ? `library/audio/${script.id}.wav` : null;
-  return { location, characters, script, ...(a ? { audio: a } : {}) };
+  return { location, locations, characters, script, ...(a ? { audio: a } : {}) };
 };
 
-/** the three shots a character plays; old documents only name one action */
-const actsOf = (c: CastEntry): [Action, Action, Action] =>
-  c.actions && c.actions.length === 3
-    ? [c.actions[0], c.actions[1], c.actions[2]]
-    : [c.action, c.action, c.action];
+/** the shots a character plays; old documents only name one action */
+const actsOf = (c: CastEntry): Action[] =>
+  c.actions && c.actions.length ? c.actions : [c.action];
 
 export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = ({ lib, reload }) => {
   const [draftState, setDraftState] = useState<ScriptSpec | null>(keep.naskah);
@@ -71,8 +79,22 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
     const c = draft?.cast[i];
     if (!c) return;
     const acts = actsOf(c);
-    acts[shot] = a;
-    setCast(i, { actions: acts, action: shot === 0 ? a : c.action });
+    const next = [...acts];
+    next[shot] = a;
+    setCast(i, { actions: next, action: shot === 0 ? a : c.action });
+  };
+  /** add or remove one shot from every player's action list (a long film shows one action per shot) */
+  const setShots = (n: number) => {
+    if (!draft) return;
+    setMsg(""); setErr("");
+    setDraft((d) => d ? {
+      ...d,
+      cast: d.cast.map((c) => {
+        const a = actsOf(c);
+        const list = n > a.length ? [...a, ...Array.from({ length: n - a.length }, () => a[a.length - 1] ?? c.action)] : a.slice(0, n);
+        return { ...c, actions: list, action: list[0] };
+      }),
+    } : d);
   };
   const lapak = draft?.set?.find((s) => s.kind === "lapak-ayam");
   const setLapak = (on: boolean) => {
@@ -123,6 +145,66 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
   };
   const dropCast = (i: number) => set({ cast: (draft?.cast ?? []).filter((_, j) => j !== i) });
 
+  // ---- multi-location storyboard editing: one scene = one shot on its own set with its own cast ----
+  const scenes = draft?.scenes ?? [];
+  const syncCastFromScenes = (d: ScriptSpec, next: SceneSpec[]): CastEntry[] => {
+    const ids: string[] = [];
+    for (const s of next) for (const c of s.cast) if (!ids.includes(c.characterId)) ids.push(c.characterId);
+    const all = next.flatMap((s) => s.cast);
+    return ids.map((id) => d.cast.find((c) => c.characterId === id) ?? {
+      characterId: id, action: all.find((c) => c.characterId === id)?.action ?? "berdiri", at: [0, 0], facing: 1,
+    });
+  };
+  /** write the scene list back: the film length follows the scenes (their sum), and the old locked frame list is
+   *  dropped so the scorer re-reads the new scene seconds */
+  const patchScenes = (next: SceneSpec[]) => {
+    setMsg(""); setErr("");
+    setDraft((d) => {
+      if (!d) return d;
+      const total = Math.round(next.reduce((a, s) => a + Math.max(0.5, Number.isFinite(s.seconds) ? s.seconds : 0.5), 0) * 10) / 10;
+      const { shots: _lock, ...rest } = d;
+      return { ...rest, scenes: next, seconds: Math.max(1, total), cast: syncCastFromScenes(d, next), locationId: next[0]?.locationId ?? d.locationId };
+    });
+  };
+  const startScenes = () => {
+    if (!draft) return;
+    const cast: SceneCast[] = draft.cast.map((c) => ({
+      characterId: c.characterId, action: actsOf(c)[0] ?? c.action, at: [...c.at] as [number, number], facing: c.facing,
+    }));
+    patchScenes([{ id: "adegan-1", title: "Adegan 1", locationId: draft.locationId, seconds: draft.seconds, camera: "auto", cast }]);
+  };
+  const addScene = () => {
+    if (!draft) return;
+    const prev = scenes[scenes.length - 1];
+    const loc = prev?.locationId ?? draft.locationId ?? lib.locations[0]?.id ?? "";
+    const ch = lib.characters.find((c) => c.id === (prev?.cast[0]?.characterId ?? draft.cast[0]?.characterId)) ?? lib.characters[0];
+    const cast: SceneCast[] = ch ? [{ characterId: ch.id, action: "berdiri", at: [0, 1], facing: 1 }] : [];
+    patchScenes([...scenes, { id: `adegan-${scenes.length + 1}`, title: `Adegan ${scenes.length + 1}`, locationId: loc, seconds: 4, camera: "auto", cast }]);
+  };
+  const patchScene = (i: number, p: Partial<SceneSpec>) => patchScenes(scenes.map((s, j) => (j === i ? { ...s, ...p } : s)));
+  const dropScene = (i: number) => patchScenes(scenes.filter((_, j) => j !== i));
+  const moveScene = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= scenes.length) return;
+    const next = [...scenes];
+    [next[i], next[j]] = [next[j], next[i]];
+    patchScenes(next);
+  };
+  const patchSceneCast = (i: number, ci: number, p: Partial<SceneCast>) =>
+    patchScene(i, { cast: scenes[i].cast.map((c, j) => (j === ci ? { ...c, ...p } : c)) });
+  const addSceneCast = (i: number) => {
+    const s = scenes[i];
+    const used = new Set(s.cast.map((c) => c.characterId));
+    const ch = lib.characters.find((c) => !used.has(c.id)) ?? lib.characters[0];
+    if (!ch) { setErr("Belum ada karakter di perpustakaan."); return; }
+    patchScene(i, { cast: [...s.cast, { characterId: ch.id, action: "berdiri", at: [0.5 + 0.7 * s.cast.length, 1.1], facing: 1 }] });
+  };
+  const dropSceneCast = (i: number, ci: number) => patchScene(i, { cast: scenes[i].cast.filter((_, j) => j !== ci) });
+  const patchSceneFx = (i: number, fi: number, p: Partial<SceneFx>) =>
+    patchScene(i, { fx: (scenes[i].fx ?? []).map((f, j) => (j === fi ? { ...f, ...p } : f)) });
+  const addSceneFx = (i: number) => patchScene(i, { fx: [...(scenes[i].fx ?? []), { kind: "ciprat", at: 0.5, side: 1 }] });
+  const dropSceneFx = (i: number, fi: number) => patchScene(i, { fx: (scenes[i].fx ?? []).filter((_, j) => j !== fi) });
+
   const parse = () => {
     if (!prompt.trim()) return;
     const { script, missing: miss } = parseScript(prompt, lib.characters, lib.locations);
@@ -144,15 +226,34 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
 
   const save = async () => {
     if (!draft) return;
-    if (!lib.locations.some((l) => l.id === draft.locationId)) { setErr("Pilih lokasi yang ada di perpustakaan."); return; }
+    const { dialog: rawDialog, shots: _oldShots, scenes: rawScenes, ...rest } = draft;
+    const cleanScenes: SceneSpec[] | null = rawScenes?.length ? rawScenes.map((s, i) => ({
+      id: s.id || `adegan-${i + 1}`,
+      title: s.title.trim() || `Adegan ${i + 1}`,
+      locationId: s.locationId,
+      seconds: Math.max(0.5, Number.isFinite(s.seconds) ? s.seconds : 1),
+      camera: s.camera ?? "auto",
+      ...(s.camera === "zoom" && s.focusObject ? { focusObject: s.focusObject } : {}),
+      ...(s.focusCharacterId ? { focusCharacterId: s.focusCharacterId } : {}),
+      cast: (s.cast ?? []).map((c) => ({
+        characterId: c.characterId, action: c.action, at: [Number(c.at[0]) || 0, Number(c.at[1]) || 0] as [number, number], facing: c.facing,
+        ...(c.to ? { to: [Number(c.to[0]) || 0, Number(c.to[1]) || 0] as [number, number] } : {}),
+        ...(typeof c.enter === "number" && Number.isFinite(c.enter) ? { enter: c.enter } : {}),
+        ...(typeof c.leave === "number" && Number.isFinite(c.leave) ? { leave: c.leave } : {}),
+      })),
+      ...(s.fx?.length ? { fx: s.fx.map((f) => ({ kind: f.kind, at: Number(f.at) || 0, side: f.side ?? 1 })) } : {}),
+      ...(s.note?.trim() ? { note: s.note.trim() } : {}),
+    })) : null;
+    const total = cleanScenes ? Math.round(cleanScenes.reduce((a, s) => a + s.seconds, 0) * 10) / 10 : draft.seconds;
+    const primaryLoc = cleanScenes ? cleanScenes[0].locationId : draft.locationId;
+    if (!lib.locations.some((l) => l.id === primaryLoc)) { setErr("Pilih lokasi yang ada di perpustakaan."); return; }
     setBusy(true); setErr("");
     try {
-      const { dialog: rawDialog, ...rest } = draft;
       const dialog = (rawDialog ?? [])
         .filter((l) => l.text.trim())
         .map((l) => ({
           characterId: l.characterId,
-          at: Math.round(Math.max(0, Math.min(draft.seconds - 0.1, Number.isFinite(l.at) ? l.at : 0)) * 100) / 100,
+          at: Math.round(Math.max(0, Math.min(total - 0.1, Number.isFinite(l.at) ? l.at : 0)) * 100) / 100,
           text: l.text.trim(),
           tone: l.tone ?? "biasa",
           ...(typeof l.tempo === "number" && l.tempo !== 1 ? { tempo: l.tempo } : {}),
@@ -160,7 +261,10 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
         .sort((a, b) => a.at - b.at);
       const doc: ScriptSpec = {
         ...rest,
+        ...(cleanScenes ? { scenes: cleanScenes } : {}),
         ...(dialog.length ? { dialog } : {}),
+        locationId: primaryLoc,
+        seconds: total,
         title: draft.title.trim() || "Naskah tanpa judul",
         id: draft.id || idFor(draft.title, lib.scripts.map((s) => s.id)),
         createdAt: draft.createdAt || now(),
@@ -212,15 +316,17 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
           <h2><span className="dot" /> Dari kalimat</h2>
           <div className="pad">
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Contoh: Bu Susi menunjuk dagangan, Joko tertawa di pasar pagi, 12 detik" />
+              placeholder="Contoh: Bima tidur di kamar, kamera dari atas, 6 detik, lalu zoom ke jam dinding 3 detik, lalu Bima berlari di gang, kamera dari depan, 10 detik, total 60 detik" />
             <div className="row" style={{ marginTop: 10 }}>
               <button className="btn primary" onClick={parse} disabled={!prompt.trim()}>Baca prompt</button>
               <button className="btn ghost" onClick={refresh} disabled={!draft}>Pratinjau</button>
             </div>
             <p className="note" style={{ margin: "8px 0 0" }}>
-              Parser mencari nama karakter, aksi (melambai, tertawa, menunjuk, berlari, berjalan, berdiri, marah, kaget, takut, usil, malu, menawarkan),
-              lokasi, durasi, dan lapak ayam. Urutan kejadian (datang → usil → marah) dipetakan ke tiga shot; kata seperti
-              "diskon" / "setengah harga" / "obral" memicu plot twist komedi di shot terakhir.
+              Parser mencari nama karakter, aksi (termasuk tidur, bangun, panik, mandi, berpakaian, berlari, tertunduk),
+              lokasi, kamera (dari atas, zoom, dari depan, dekat, sedang, lebar), durasi, dan lapak ayam. Satu klausa yang
+              menyebut tempat (kamar, gang, gerbang sekolah, …) membuka adegan baru; klausa berikutnya tanpa tempat ikut
+              adegan itu. Di dalam satu lokasi, urutan kejadian (datang → usil → marah) dipetakan ke tiga shot; kata
+              seperti "diskon" / "setengah harga" / "obral" memicu plot twist komedi di shot terakhir.
             </p>
             {!!missing.length && <div className="warn" style={{ marginTop: 10 }}><b>Perlu dilengkapi:</b> {missing.join(" · ")}</div>}
           </div>
@@ -245,21 +351,144 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
 
               <div className="grid2">
                 <Field label="Judul" span><input type="text" value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-                <Field label="Lokasi">
-                  <select value={draft.locationId} onChange={(e) => { set({ locationId: e.target.value }); setShown(null); }}>
+                <Field label={scenes.length ? "Lokasi utama (adegan 1)" : "Lokasi"}>
+                  <select value={draft.locationId} disabled={scenes.length > 0}
+                    onChange={(e) => { set({ locationId: e.target.value }); setShown(null); }}>
                     {lib.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                   </select>
                 </Field>
-                <Field label="Durasi">
-                  <select value={draft.seconds} onChange={(e) => { set({ seconds: Number(e.target.value) as 12 | 15 | 18 }); setShown(null); }}>
-                    <option value={12}>12 detik · 360 frame</option>
-                    <option value={15}>15 detik · 450 frame</option>
-                    <option value={18}>18 detik · 540 frame</option>
-                  </select>
+                <Field label={scenes.length ? "Durasi total (dari adegan)" : "Durasi"}>
+                  {scenes.length ? (
+                    <input type="text" readOnly value={`${draft.seconds} detik · ${scenes.length} adegan · ${Math.round(draft.seconds * 30)} frame`} />
+                  ) : (
+                    <select value={draft.seconds} onChange={(e) => { set({ seconds: Number(e.target.value) }); setShown(null); }}>
+                      {[12, 15, 18, 24, 30, 36, 45, 60].map((s) => (
+                        <option key={s} value={s}>{s} detik · {s * 30} frame · {shotCountOf(s)} shot</option>
+                      ))}
+                    </select>
+                  )}
                 </Field>
               </div>
-              <p className="note" style={{ margin: "8px 0 0" }}>Tiga shot berbagi durasi: wide → medium → close yang berubah jadi crane. Tiap pemain bisa memainkan aksi berbeda di tiap shot.</p>
+              <p className="note" style={{ margin: "8px 0 0" }}>
+                {scenes.length
+                  ? "Mode multi-lokasi: satu adegan = satu shot di lokasinya sendiri, dan durasi film adalah jumlah durasi adegan. Adegan boleh tanpa pemain (mis. zoom jam dinding)."
+                  : "Durasi dibagi rata ke shot: film pendek (≤18 detik) memakai resep wide → medium → close+crane, film panjang bergantian wide / medium / close. Tiap pemain memainkan satu aksi per shot."}
+              </p>
 
+              <div className="hr" />
+              <div className="row" style={{ marginBottom: 8 }}>
+                <div className="lbl">Adegan film · {scenes.length}</div>
+                <span className="grow" />
+                {!scenes.length ? (
+                  <button className="btn sm" onClick={startScenes} disabled={!lib.locations.length}>Jadikan multi-lokasi</button>
+                ) : (
+                  <button className="btn sm" onClick={addScene} disabled={!lib.locations.length}>Tambah adegan</button>
+                )}
+              </div>
+              {!scenes.length && (
+                <div className="note">
+                  Film satu lokasi memakai daftar pemain di bawah. Tekan "Jadikan multi-lokasi" untuk memecah film menjadi
+                  adegan-adegan yang masing-masing punya lokasi, kamera, dan pemain sendiri.
+                </div>
+              )}
+              {scenes.map((sc, si) => {
+                const scast = sc.cast ?? [];
+                return (
+                  <div key={si} style={{ border: "2px solid #d9c7a3", borderRadius: 14, padding: 10, marginBottom: 10, background: "#fffaf0" }}>
+                    <div className="castline">
+                      <b style={{ minWidth: 24 }}>#{si + 1}</b>
+                      <input type="text" value={sc.title} placeholder="judul adegan" style={{ flex: 1, minWidth: 80 }}
+                        onChange={(e) => patchScene(si, { title: e.target.value })} />
+                      <select value={sc.locationId} title="lokasi adegan" onChange={(e) => patchScene(si, { locationId: e.target.value })}>
+                        {lib.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                      </select>
+                      <input type="number" step={0.1} min={0.5} value={sc.seconds} title="durasi adegan (detik)" style={{ width: 62 }}
+                        onChange={(e) => patchScene(si, { seconds: Number(e.target.value) })} />
+                      <button className="btn sm" onClick={() => moveScene(si, -1)} disabled={si === 0} title="naikkan adegan">↑</button>
+                      <button className="btn sm" onClick={() => moveScene(si, 1)} disabled={si === scenes.length - 1} title="turunkan adegan">↓</button>
+                      <button className="btn rm danger" onClick={() => dropScene(si)} title="hapus adegan">×</button>
+                    </div>
+                    <div className="castline" style={{ marginTop: 6 }}>
+                      <span className="lbl">Kamera</span>
+                      <select value={sc.camera} title="resep kamera" onChange={(e) => patchScene(si, { camera: e.target.value as CameraRecipe })}>
+                        {CAMERAS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                      </select>
+                      {sc.camera === "zoom" && (
+                        <select value={sc.focusObject ?? ""} title="objek fokus zoom"
+                          onChange={(e) => patchScene(si, { focusObject: (e.target.value || undefined) as FocusObject | undefined })}>
+                          <option value="">bawaan set</option>
+                          <option value="jam">jam dinding</option>
+                          <option value="gerbang">gerbang</option>
+                        </select>
+                      )}
+                      <select value={sc.focusCharacterId ?? ""} title="karakter yang diikuti kamera"
+                        onChange={(e) => patchScene(si, { focusCharacterId: e.target.value || undefined })}>
+                        <option value="">fokus: pemain pertama</option>
+                        {scast.map((c) => <option key={c.characterId} value={c.characterId}>{castName(c.characterId)}</option>)}
+                      </select>
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                      {scast.map((c, ci) => (
+                        <div key={`${c.characterId}-${ci}`} style={{ marginBottom: 6 }}>
+                          <div className="castline">
+                            <select value={c.characterId} title="pemain adegan" onChange={(e) => patchSceneCast(si, ci, { characterId: e.target.value })}>
+                              {lib.characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+                            </select>
+                            <select value={c.action} title="aksi di adegan ini" onChange={(e) => patchSceneCast(si, ci, { action: e.target.value as Action })}>
+                              {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                            </select>
+                            <select value={c.facing} title="arah hadap" onChange={(e) => patchSceneCast(si, ci, { facing: Number(e.target.value) as 1 | -1 })}>
+                              <option value={1}>kanan</option>
+                              <option value={-1}>kiri</option>
+                            </select>
+                            <button className="btn rm danger" onClick={() => dropSceneCast(si, ci)} title="hapus dari adegan">×</button>
+                          </div>
+                          <div className="castline" style={{ marginTop: 4 }}>
+                            <span className="lbl">x</span>
+                            <input className="x" type="number" step={0.1} value={c.at[0]} title="posisi x awal (meter)"
+                              onChange={(e) => patchSceneCast(si, ci, { at: [Number(e.target.value), c.at[1]] })} />
+                            <span className="lbl">z</span>
+                            <input className="x" type="number" step={0.1} value={c.at[1]} title="posisi z awal (meter)"
+                              onChange={(e) => patchSceneCast(si, ci, { at: [c.at[0], Number(e.target.value)] })} />
+                            <label className="chip" style={{ cursor: "pointer" }}>
+                              <input type="checkbox" checked={!!c.to}
+                                onChange={(e) => patchSceneCast(si, ci, e.target.checked ? { to: [c.at[0], c.at[1] + 5] } : { to: undefined })} />
+                              bergerak ke
+                            </label>
+                            {c.to && (
+                              <>
+                                <input className="x" type="number" step={0.1} value={c.to[0]} title="x akhir"
+                                  onChange={(e) => patchSceneCast(si, ci, { to: [Number(e.target.value), c.to![1]] })} />
+                                <input className="x" type="number" step={0.1} value={c.to[1]} title="z akhir"
+                                  onChange={(e) => patchSceneCast(si, ci, { to: [c.to![0], Number(e.target.value)] })} />
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="row wrap">
+                        <button className="btn sm" onClick={() => addSceneCast(si)} disabled={!lib.characters.length}>Tambah pemain adegan</button>
+                        <button className="btn sm" onClick={() => addSceneFx(si)}>Tambah efek ciprat air</button>
+                      </div>
+                      {(sc.fx ?? []).map((f, fi) => (
+                        <div className="castline" key={fi} style={{ marginTop: 6 }}>
+                          <span className="lbl">ciprat air pada</span>
+                          <input type="number" step={0.1} min={0} value={f.at} style={{ width: 62 }} title="detik (lokal adegan)"
+                            onChange={(e) => patchSceneFx(si, fi, { at: Number(e.target.value) })} />
+                          <span className="lbl">detik · dari</span>
+                          <select value={f.side ?? 1} title="arah cipratan" onChange={(e) => patchSceneFx(si, fi, { side: Number(e.target.value) as 1 | -1 })}>
+                            <option value={1}>kanan</option>
+                            <option value={-1}>kiri</option>
+                          </select>
+                          <button className="btn rm danger" onClick={() => dropSceneFx(si, fi)} title="hapus efek">×</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {!scenes.length && (<>
               <div className="hr" />
               <div className="row" style={{ marginBottom: 8 }}>
                 <div className="lbl">Pemain · {draft.cast.length}</div>
@@ -286,8 +515,8 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                     </div>
                     <div className="castacts">
                       <span className="lbl">Aksi shot</span>
-                      {[0, 1, 2].map((s) => (
-                        <select key={s} value={actsOf(c)[s]} title={`shot ${s + 1}`} onChange={(e) => setAct(i, s, e.target.value as Action)}>
+                      {actsOf(c).map((_, s) => (
+                        <select key={s} value={actsOf(c)[s] ?? c.action} title={`shot ${s + 1}`} onChange={(e) => setAct(i, s, e.target.value as Action)}>
                           {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
                         </select>
                       ))}
@@ -333,6 +562,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 Lapak berdiri di tempat penjual saat adegan berlangsung. "Barang berantakan" menumpahkan isi baskom pada
                 detik itu (bawaan: 1,9 detik setelah shot kedua mulai, jadi semua orang sempat kaget).
               </p>
+              </>)}
 
               <div className="hr" />
               <div className="row wrap">
@@ -457,7 +687,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                 <span className="thumb" style={{ alignItems: "center", fontSize: 14, fontWeight: 700, color: "#4a2f18" }}>N</span>
                 <span>
                   <span className="nm">{s.title}</span>
-                  <span className="mt">{s.seconds}s · {s.cast.length} pemain · {locName(s.locationId)}</span>
+                  <span className="mt">{s.seconds}s · {s.scenes?.length ? `${s.scenes.length} adegan` : `${s.cast.length} pemain`} · {locName(s.locationId)}</span>
                 </span>
               </button>
             ))}
@@ -473,7 +703,12 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             <div className="playerbox" style={{ borderColor: film?.location.waktu === "pagi" ? "#7a5a33" : "#4a3520" }}>
               {film ? (
                 <Player
-                  key={JSON.stringify({ l: film.location.id, p: film.location.props, w: film.location.waktu, s: film.script.seconds, c: film.script.cast, k: film.script.title, set: film.script.set, tw: film.script.twist, d: film.script.dialog, a: film.audio })}
+                  key={JSON.stringify({
+                    l: film.location.id, ls: film.locations?.map((l) => [l.id, l.props, l.waktu]), p: film.location.props,
+                    w: film.location.waktu, s: film.script.seconds, sh: film.script.shots, c: film.script.cast,
+                    sc: film.script.scenes, fz: film.script.freezeAt, k: film.script.title, set: film.script.set,
+                    tw: film.script.twist, d: film.script.dialog, a: film.audio,
+                  })}
                   component={StudioFilm}
                   durationInFrames={studioFrames(film)}
                   compositionWidth={1080}
@@ -489,11 +724,13 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
             </div>
             <div className="statline" style={{ marginTop: 10 }}>
               <span><b>{Math.round(film?.script.seconds ?? 0)}s</b> durasi</span>
-              <span><b>{film?.script.cast.length ?? 0}</b> pemain</span>
-              <span>{film?.location.name}</span>
+              <span><b>{film?.script.scenes?.length ?? film?.script.cast.length ?? 0}</b> {film?.script.scenes?.length ? "adegan" : "pemain"}</span>
+              <span>{film?.locations?.length && film.locations.length > 1 ? `${film.locations.length} lokasi` : film?.location.name}</span>
             </div>
             <p className="note" style={{ marginBottom: 0 }}>
-              {film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${actsOf(c).join(" → ")}`).join("  /  ") : "tanpa pemain"}
+              {film?.script.scenes?.length
+                ? film.script.scenes.map((s, i) => `#${i + 1} ${s.title || "adegan"} @${locName(s.locationId)} (${s.camera}${s.focusObject ? `·${s.focusObject}` : ""}) ${s.seconds}s${s.cast.length ? ` · ${s.cast.map((c) => `${castName(c.characterId)} ${c.action}`).join(", ")}` : ""}`).join("  /  ")
+                : (film?.script.cast.length ? film.script.cast.map((c) => `${castName(c.characterId)} · ${actsOf(c).join(" → ")}`).join("  /  ") : "tanpa pemain")}
               {film?.script.twist ? `  ·  twist: ${castName(film.script.twist.characterId)} → ${film.script.twist.action} @${film.script.twist.at}s` : ""}
               {film?.script.dialog?.length ? `  ·  dialog: ${film.script.dialog.length} baris` : ""}
               {film?.audio ? `  ·  ♪ ${film.audio}` : "  ·  senyap"}

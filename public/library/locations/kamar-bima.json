@@ -1,0 +1,18 @@
+{
+  "id": "kamar-bima",
+  "name": "Kamar Bima",
+  "kind": "kamar",
+  "waktu": "pagi",
+  "seed": 5,
+  "prompt": "Kamar tidur pelajar: tempat tidur, jam dinding besar, jendela dengan tirai, meja belajar, seragam digantung",
+  "props": {
+    "padi": false,
+    "warung": false,
+    "bendera": false,
+    "rumah": 1,
+    "los": 0,
+    "palem": 0,
+    "jam": true
+  },
+  "createdAt": "2026-12-16T07:00:00.000Z"
+}

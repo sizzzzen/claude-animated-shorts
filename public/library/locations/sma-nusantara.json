@@ -1,0 +1,19 @@
+{
+  "id": "sma-nusantara",
+  "name": "Gerbang SMA 1 Nusantara",
+  "kind": "sekolah",
+  "waktu": "pagi",
+  "seed": 3,
+  "prompt": "Gerbang sekolah SMA 1 Nusantara, papan nama di atas gerbang, halaman bendera, pot bunga, pos satpam",
+  "props": {
+    "padi": false,
+    "warung": false,
+    "bendera": true,
+    "rumah": 2,
+    "los": 0,
+    "palem": 4,
+    "papan": true,
+    "gerbangTutup": true
+  },
+  "createdAt": "2026-12-16T07:00:00.000Z"
+}

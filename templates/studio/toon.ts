@@ -32,6 +32,8 @@ export type Outfit = {
   apron?: string;
   /** crown colour: a jewelled band with five points sitting on top of the head, over any hat (kampung pack) */
   crown?: string;
+  /** curly hair: the hair shape gets a ring of small black curls along its rim (BIMA's hero) */
+  curly?: boolean;
 };
 type P2 = [number, number];
 
@@ -245,7 +247,7 @@ const DEF_LIGHT = rad(-120);
 
 // ---------------- faces ----------------
 export type Expr = "neutral" | "stern" | "grin" | "laugh" | "whistle" | "nervous" | "shock" | "relief" | "relief_open" | "dazed"
-  | "pained" | "smile" | "smile_closed" | "lick";
+  | "pained" | "smile" | "smile_closed" | "lick" | "sheepish";
 type EyeK = "dot" | "small" | "lid" | "slit" | "happy" | "dash" | "squeeze" | "shock" | "shockHalf" | "spiral";
 type MouthK = "dash" | "frown" | "smirk" | "smile" | "smileWide" | "grin" | "laugh" | "o" | "O" | "wave" | "teeth" | "lick";
 /** eyes [back, front], brows [inner, outer] offsets in u (+ = down), mouth kind */
@@ -264,6 +266,7 @@ const FACE: Record<Expr, { eye: [EyeK, EyeK]; brow: [number, number]; mouth: Mou
   smile: { eye: ["dot", "dot"], brow: [0, -1], mouth: "smirk" },
   smile_closed: { eye: ["happy", "happy"], brow: [0, -1], mouth: "smile" },
   lick: { eye: ["dot", "dot"], brow: [0, -1], mouth: "lick" },
+  sheepish: { eye: ["slit", "slit"], brow: [-2, 2], mouth: "frown" },
 };
 const halfLid = (k: EyeK): EyeK => (k === "dot" || k === "small" ? "lid" : k === "lid" ? "slit" : k === "shock" ? "shockHalf" : k);
 const eyeKind = (k: EyeK, lid: number): EyeK =>
@@ -443,6 +446,14 @@ const hatBehind = (p: Pen, o: Outfit, H: Blob, cx: number, hc: number, light: nu
     if (o.hat === "hair") {
       const s = side ? -1 : facing || 1;
       p.stroke([[cx + s * 10 * u, cut - 30 * u], [cx + s * 2 * u, cut - 12 * u]], 1.2 * u);
+      // kribo: black curls as small scalloped bumps along the rim (the BIMA hero's hair)
+      if (o.curly) {
+        const n = 7;
+        for (let i = 0; i < n; i++) {
+          const [bx, by] = arc[Math.round((i / (n - 1)) * (arc.length - 1))] ?? arc[0];
+          p.ell(bx, by - 3 * u, 7 * u, 7 * u, col, ow);
+        }
+      }
     }
     if (o.hat === "cap") {
       const deg = (a * 180) / Math.PI;
@@ -1108,4 +1119,83 @@ export const fxBlob = (p: Pen, col: string) => {
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   for (const [r, k] of [[0, 0], [0.5, 0.04], [0.64, 0.18], [0.76, 0.42], [0.87, 0.72], [0.95, 0.92], [1, 1]] as const) gr.addColorStop(r, mix(col, WHITE, k));
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+};
+
+/** top-down sleeping hero for the overhead bedroom shot (camera looking straight down, canvas top = headboard / -z):
+ *  a 600 x 1000 card lying flat over the bed — pillow, curly head with closed eyes and a wobbling sleep bubble,
+ *  t-shirt shoulders, a blanket lump with two foot bumps, and one arm resting out on the blanket. `t` is scene time (s). */
+export const topSleep = (p: Pen, o: Outfit, opts: { t: number; seed?: number }) => {
+  const { t, seed = 1 } = opts;
+  const g = p.g, skin = o.skin ?? SKIN, hair = o.hair ?? "#1b181a", shirt = "#e2dccf", shirtSh = "#b3ac9c";
+  const blanket = "#6f93bc", blanketSh = "#4c6e95";
+  const rndAt = (k: number) => rnd(seed, k);
+  // soft contact shadow under the sleeper on the bedding
+  p.ell(292, 610, 215, 330, "rgba(28,22,46,0.16)", 0);
+  // ---- pillow ----
+  const pil: P2[] = ellPts(232, 214, 205, 96, 0, 360, -0.09, 56);
+  p.shadedFill(pil, "#f8f1e2", "#ded3bd", 205, 90);
+  p.poly(pil, null, 10);
+  p.arc(232, 222, 150, 44, 200, 340, 6, "#d8cdb6");
+  p.arc(232, 172, 120, 26, 22, 150, 5, "#ffffff");
+  for (const [dx, dy] of [[42, 162], [426, 152], [60, 286]] as const) p.arc(dx, dy, 22, 12, 0, 180, 5, "#d8cdb6");
+  // ---- hair mass + curls ----
+  const hx = 256, hy = 240;
+  p.ell(hx, hy, 128, 132, hair, 12);
+  for (let i = 0; i < 20; i++) {
+    const a = rad((i / 20) * 360 + 8 * (rndAt(i + 3) - 0.5));
+    const rr = 112 + 8 * rndAt(i + 11);
+    p.ell(hx + Math.cos(a) * rr, hy + Math.sin(a) * rr - 2, 24 + 7 * rndAt(i + 21), 23 + 6 * rndAt(i + 31), hair, 8);
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = rad(190 + i * 26 + 10 * rndAt(i + 41));
+    p.arc(hx + Math.cos(a) * 96, hy + Math.sin(a) * 100, 12, 9, 200, 330, 4, "#4a3a44");
+  }
+  // ---- face (lying on his back, tilted a touch) ----
+  const face = ellPts(262, 258, 88, 101, 0, 360, -0.12, 48);
+  p.shadedFill(face, skin, mul(skin, SH_SKIN), 205, 76);
+  p.poly(face, null, 10);
+  // fringe curls over the brow
+  for (const [fx0, fy0, fr] of [[206, 182, 30], [250, 170, 34], [296, 178, 32], [326, 202, 26], [180, 212, 24]] as const) p.ell(fx0, fy0, fr, fr * 0.82, hair, 8);
+  // ears
+  p.ell(174, 262, 17, 24, skin, 8); p.ell(350, 258, 17, 24, skin, 8);
+  // closed eyes + brows, nose, sleepy open mouth (breathes with t)
+  p.arc(228, 254, 22, 15, 18, 162, 8); p.arc(298, 252, 22, 15, 18, 162, 8);
+  p.arc(226, 222, 24, 10, 205, 335, 6, "#2c2028"); p.arc(300, 220, 24, 10, 205, 335, 6, "#2c2028");
+  p.arc(264, 274, 11, 7, 20, 160, 6, "#c48d7e");
+  p.ell(264, 296, 14, 10 + 2 * Math.sin(t * 2.4), "#7a2f36", 6);
+  // ---- sleep bubble + floating z's (the only motion in the overhead shot) ----
+  const br = 16 + 4 * Math.sin(t * 2.2), bx = 338 + 4 * Math.sin(t * 1.3), by = 266 - 5 * Math.sin(t * 2.2);
+  p.ell(bx, by, br, br, "rgba(226,242,255,0.82)", 5);
+  p.dot(bx - br * 0.3, by - br * 0.32, br * 0.2, "#ffffff");
+  g.save();
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  for (const [zx, zy, zs, ph] of [[382, 204, 46, 0.0], [436, 146, 66, 1.7]] as const) {
+    const yy = zy - 7 * Math.sin(t * 1.6 + ph), xx = zx + 5 * Math.sin(t * 1.1 + ph);
+    g.font = `900 ${zs}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
+    g.strokeStyle = INK; g.lineWidth = 10; g.strokeText("z", xx, yy);
+    g.fillStyle = "#f4fbff"; g.fillText("z", xx, yy);
+  }
+  g.restore();
+  // ---- shoulders (t-shirt) ----
+  const body: P2[] = [[148, 520], [150, 470], [188, 420], [238, 392], [300, 386], [362, 398], [410, 430], [438, 486], [436, 540], [300, 560]];
+  p.gradFill(body, shirt, shirtSh, 205, 0.3);
+  p.poly(body, null, 11);
+  p.arc(292, 398, 58, 24, 20, 160, 7, "#b7b0a0");
+  p.stroke([[292, 412], [294, 462]], 6, "#b7b0a0");
+  // ---- blanket lump with two feet bumps ----
+  const bl: P2[] = [[118, 560], [132, 500], [200, 458], [300, 448], [400, 462], [456, 506], [474, 590], [470, 720], [468, 820], [440, 900], [360, 938], [252, 934], [160, 900], [114, 820], [112, 680]];
+  p.gradFill(bl, blanket, blanketSh, 205, 0.28);
+  p.poly(bl, null, 12);
+  const hem: P2[] = [[136, 524], [198, 478], [300, 466], [402, 480], [462, 524], [456, 570], [396, 534], [300, 520], [204, 534], [140, 572]];
+  p.poly(hem, "#87a8cc", 10);
+  p.ell(238, 884, 62, 44, "#7fa1c8", 10, 0, 360, -12);
+  p.ell(352, 892, 60, 42, "#7fa1c8", 10, 0, 360, 10);
+  p.stroke(curve([170, 650], [250, 680], [360, 648]), 7, "#5d80a7");
+  p.stroke(curve([164, 740], [280, 770], [420, 736]), 7, "#5d80a7");
+  p.arc(292, 600, 120, 26, 200, 320, 6, "#92b0d2");
+  // ---- one arm resting out over the blanket ----
+  const arm = curve([404, 470], [486, 590], [462, 708]);
+  p.stroke(arm, 50, INK); p.stroke(arm, 34, shirt);
+  p.ell(456, 726, 34, 30, skin, 10);
+  p.arc(452, 722, 16, 12, 200, 320, 5, "#d9b3a2");
 };

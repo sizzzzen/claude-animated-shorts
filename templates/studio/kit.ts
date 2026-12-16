@@ -503,3 +503,140 @@ export const lampu = (b: Batch, x0: number, x1: number, z: number, y: number, n:
     }
   }
 };
+
+// ---------------- the comedy short's sets: a bedroom, a gang, a school gate ----------------
+/** a wall clock facing +z (the film's "06:55"): rim, face, ticks, two hands, short pendulum */
+export const wallClock = (b: Batch, x: number, y: number, z: number, r: number) => {
+  const face = lam("sClockFace", () => ({ color: "#f4ecda" }));
+  const rim = lam("sClockRim", () => ({ color: "#3a2b22" }));
+  const hand = lam("sClockHand", () => ({ color: "#b9463c" }));
+  const at = new THREE.Matrix4().makeTranslation(x, y, z);
+  b.add(new THREE.CylinderGeometry(r, r, r * 0.14, 18).rotateX(Math.PI / 2), rim, at);
+  b.add(new THREE.CylinderGeometry(r * 0.86, r * 0.86, r * 0.06, 18).rotateX(Math.PI / 2), face, at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, r * 0.06)));
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, long = i % 3 === 0;
+    const rr = r * (long ? 0.72 : 0.76), len = r * (long ? 0.16 : 0.09), w = r * 0.035;
+    b.add(new THREE.BoxGeometry(w, len, r * 0.03), rim, at.clone().multiply(new THREE.Matrix4().makeTranslation(Math.sin(a) * rr, Math.cos(a) * rr, r * 0.08)).multiply(new THREE.Matrix4().makeRotationZ(-a)));
+  }
+  // hands: 06:55 - the long minute hand on 11, the shorter hour hand a hair before 7 (55/60 of the way from 6 to 7)
+  const h1 = (11 / 12) * Math.PI * 2, h2 = ((6 + 55 / 60) / 12) * Math.PI * 2;
+  for (const [a, len, w] of [[h1, r * 0.68, 0.055], [h2, r * 0.44, 0.085]] as const) {
+    const g = new THREE.BoxGeometry(r * w, len, r * 0.04).translate(0, len / 2, 0);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationZ(-a).setPosition(x, y, z + r * 0.1));
+    b.add(g, hand);
+  }
+  b.add(new THREE.SphereGeometry(r * 0.07, 8, 6), rim, at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, r * 0.12)));
+};
+
+/** a porthole window (facing +z) with a curtain rod on top */
+export const windowPane = (b: Batch, x: number, y: number, z: number, w: number, h: number, M: Mats) => {
+  const frame = lam("sFrameWhite", () => ({ color: "#e3d6bd" }));
+  const glass = lam("sWindowGlass", () => ({ color: "#9fc6d6" }));
+  b.add(quad(V(x - w / 2, y, z + 0.01), V(x + w / 2, y, z + 0.01), V(x + w / 2, y + h, z + 0.01), V(x - w / 2, y + h, z + 0.01)), glass);
+  const t = 0.07;
+  b.add(boxGeo(V(x - w / 2 - t, y - t, z), V(x + w / 2 + t, y, z + 0.1)), frame);
+  b.add(boxGeo(V(x - w / 2 - t, y + h, z), V(x + w / 2 + t, y + h + t, z + 0.1)), frame);
+  b.add(boxGeo(V(x - w / 2 - t, y, z), V(x - w / 2, y + h, z + 0.1)), frame);
+  b.add(boxGeo(V(x + w / 2, y, z), V(x + w / 2 + t, y + h, z + 0.1)), frame);
+  b.add(boxGeo(V(x - 0.03, y, z), V(x + 0.03, y + h, z + 0.1)), frame);
+  b.add(boxGeo(V(x - w / 2, y + h * 0.52, z), V(x + w / 2, y + h * 0.55, z + 0.1)), frame);
+  // a thin curtain on one side
+  b.add(quad(V(x + w / 2 - 0.02, y - 0.25, z + 0.16), V(x + w / 2 + 0.6, y - 0.25, z + 0.16), V(x + w / 2 + 0.55, y + h + 0.3, z + 0.16), V(x + w / 2 - 0.02, y + h + 0.3, z + 0.16), 1, 1), M.clothRed);
+  void M;
+};
+
+/** a bed: wooden frame, striped mattress, pillow and a rumpled blanket */
+export const ranjang = (b: Batch, x: number, y: number, z: number, w: number, l: number, M: Mats) => {
+  const hw = w / 2, hl = l / 2;
+  box(b, M.wood, x - hw, x + hw, y + 0.42, y + 0.52, z - hl, z + hl, 1);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    box(b, M.wood, x + sx * (hw - 0.08) - 0.05, x + sx * (hw - 0.08) + 0.05, y, y + 0.52, z + sz * (hl - 0.08) - 0.05, z + sz * (hl - 0.08) + 0.05);
+  box(b, M.wood, x - hw, x + hw, y + 0.52, y + 1.02, z - hl, z - hl + 0.1, 1);   // headboard
+  box(b, M.wood, x - hw, x + hw, y + 0.52, y + 0.72, z + hl - 0.1, z + hl, 1);     // footboard
+  box(b, M.sack, x - hw + 0.06, x + hw - 0.06, y + 0.52, y + 0.72, z - hl + 0.1, z + hl - 0.1, 2);   // mattress
+  b.add(new THREE.SphereGeometry(0.34, 12, 8).scale(1.5, 0.42, 0.82), M.clothWhite, new THREE.Matrix4().makeTranslation(x - 0.18, y + 0.78, z - hl + 0.52));
+  // blanket: a slab over the lower half with a fold at its head edge
+  const bm = lam("sBlanket", () => ({ color: "#5a7fa8" }));
+  box(b, bm, x - hw - 0.04, x + hw + 0.04, y + 0.7, y + 0.78, z - hl + 0.95, z + hl + 0.05, 1);
+  b.add(new THREE.CylinderGeometry(0.1, 0.1, w + 0.08, 8).rotateZ(Math.PI / 2), bm, new THREE.Matrix4().makeTranslation(x, y + 0.79, z - hl + 0.95));
+};
+
+/** a plain nightstand with a bed lamp */
+export const nakas = (b: Batch, x: number, y: number, z: number, M: Mats) => {
+  box(b, M.plank, x - 0.28, x + 0.28, y + 0.5, y + 0.56, z - 0.24, z + 0.24, 1);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    box(b, M.wood, x + sx * 0.24 - 0.03, x + sx * 0.24 + 0.03, y, y + 0.5, z + sz * 0.2 - 0.03, z + sz * 0.2 + 0.03);
+  box(b, M.clothWhite, x - 0.26, x + 0.26, y + 0.56, y + 0.6, z - 0.22, z + 0.22, 0);
+  b.add(new THREE.CylinderGeometry(0.04, 0.06, 0.24, 8), M.wood, new THREE.Matrix4().makeTranslation(x, y + 0.72, z));
+  b.add(new THREE.ConeGeometry(0.18, 0.2, 10), lampMat(), new THREE.Matrix4().makeTranslation(x, y + 0.94, z));
+};
+
+/** a wall with a doorway, built from four slabs so the gap is a real hole (and reads as depth in a wide shot) */
+export const dinding = (b: Batch, x: number, z: number, w: number, h: number, doorW: number, doorX: number, M: Mats, mat: THREE.Material) => {
+  const hw = w / 2, dh = 2.1;
+  const x0 = x - hw, x1 = x + hw, d0 = doorX - doorW / 2, d1 = doorX + doorW / 2;
+  box(b, mat, x0, d0, 0, h, z - 0.1, z + 0.1, 2);
+  box(b, mat, d1, x1, 0, h, z - 0.1, z + 0.1, 2);
+  box(b, mat, d0, d1, dh, h, z - 0.1, z + 0.1, 2);
+  // skirting board and a door frame, so the wall has a bottom edge
+  box(b, M.plank, x0, x1, 0, 0.14, z + 0.1, z + 0.15, 2);
+  box(b, M.wood, d0 - 0.08, d0, 0, dh + 0.08, z + 0.1, z + 0.18);
+  box(b, M.wood, d1, d1 + 0.08, 0, dh + 0.08, z + 0.1, z + 0.18);
+  box(b, M.wood, d0 - 0.08, d1 + 0.08, dh, dh + 0.08, z + 0.1, z + 0.18);
+};
+
+/** a pot of red flowers on the ground */
+export const potBunga = (b: Batch, x: number, y: number, z: number, s: number, M: Mats) => {
+  const pot = lam("sPot", () => ({ color: "#b06a4a" }));
+  b.add(new THREE.CylinderGeometry(0.18 * s, 0.14 * s, 0.3 * s, 10), pot, new THREE.Matrix4().makeTranslation(x, y + 0.15 * s, z));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    b.add(new THREE.SphereGeometry(0.07 * s, 7, 6), M.produceB, new THREE.Matrix4().makeTranslation(x + Math.cos(a) * 0.14 * s, y + 0.4 * s, z + Math.sin(a) * 0.14 * s));
+  }
+  b.add(new THREE.SphereGeometry(0.08 * s, 8, 6), M.produceA, new THREE.Matrix4().makeTranslation(x, y + 0.5 * s, z));
+};
+
+/** a utility pole with a cross arm, the way a komplek's lane is strung with them */
+export const tiang = (b: Batch, x: number, z: number, h: number, M: Mats) => {
+  b.add(new THREE.CylinderGeometry(0.11, 0.15, h, 8).translate(0, h / 2, 0), M.stone, new THREE.Matrix4().makeTranslation(x, 0, z));
+  box(b, M.wood, x - 0.7, x + 0.7, h - 0.5, h - 0.42, z - 0.06, z + 0.06);
+  box(b, M.wood, x - 0.55, x + 0.55, h - 1.0, h - 0.93, z - 0.05, z + 0.05);
+};
+
+/** a school gate: two concrete pillars, two leaves of painted iron bars, and an arch over the name plate.
+ *  `closed` swings both leaves across the opening so they meet at the centre (bars shut for the Sunday punchline) */
+export const gerbang = (b: Batch, x: number, z: number, w: number, M: Mats, name = "SMA 1 NUSANTARA", closed = false) => {
+  const paint = lam("sGatePaint", () => ({ color: "#3f6f8f" }));
+  const hw = w / 2, pw = 0.42;
+  for (const sx of [-1, 1]) {
+    const px = x + sx * hw;
+    box(b, M.stone, px - pw / 2, px + pw / 2, 0, 2.55, z - pw / 2, z + pw / 2, 0.6);
+    box(b, M.stone, px - pw / 2 - 0.06, px + pw / 2 + 0.06, 2.55, 2.7, z - pw / 2 - 0.06, z + pw / 2 + 0.06, 0.6);
+  }
+  // the leaves, swung open (each is a bar frame ~3 m wide) or shut across the opening: hinged at the pillars, open
+  // leaves angle out toward the yard, closed leaves run straight from each hinge to the centre
+  for (const sx of [-1, 1]) {
+    const hinge = x + sx * (closed ? hw - pw / 2 : hw - pw / 2 - 0.02);
+    const len = closed ? hw - pw / 2 + 0.02 : hw - pw - 0.1, ang = closed ? 0 : sx * 1.15;
+    const m = new THREE.Matrix4().makeRotationY(ang).setPosition(hinge, 0, z + 0.1);
+    const add = (g: THREE.BufferGeometry) => b.add(g, paint, m);
+    for (const yy of [0.12, 1.05, 1.98]) {
+      const g = new THREE.BoxGeometry(len, 0.07, 0.05).translate(-sx * len / 2, yy, 0);
+      add(g);
+    }
+    for (let i = 0; i <= 5; i++) add(new THREE.BoxGeometry(0.05, 2.0, 0.05).translate(-sx * (len * i / 5), 1.05, 0));
+    // spear tips on top
+    for (let i = 0; i <= 5; i++) add(new THREE.ConeGeometry(0.045, 0.22, 6).translate(-sx * (len * i / 5), 2.16, 0));
+  }
+  // the arch over the gate, with the school's name on both faces
+  box(b, M.stone, x - hw - 0.12, x + hw + 0.12, 2.7, 3.5, z - 0.16, z + 0.16, 0.6);
+  const sg = new THREE.PlaneGeometry(Math.min(3.4, w * 0.7), Math.min(3.4, w * 0.7) * 0.37);
+  for (const zz of [z + 0.18, z - 0.18]) b.add(sg, signMat("SEKOLAH", name), new THREE.Matrix4().makeRotationY(zz > z ? 0 : Math.PI).setPosition(x, 3.1, zz));
+};
+
+/** a rubbish bin for the school yard */
+export const tongSampah = (b: Batch, x: number, y: number, z: number, M: Mats) => {
+  const lid = lam("sBinLid", () => ({ color: "#3f6f8f" }));
+  b.add(new THREE.CylinderGeometry(0.24, 0.2, 0.66, 12), lid, new THREE.Matrix4().makeTranslation(x, y + 0.33, z));
+  b.add(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 12), M.dark, new THREE.Matrix4().makeTranslation(x, y + 0.7, z));
+};

@@ -396,6 +396,7 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                   {draft.outfit.hat === "caping" && <span className="chip"><i className="sw" style={{ background: draft.outfit.cap ?? "#c8a35a" }} /> caping</span>}
                   {draft.outfit.batik && <span className="chip"><i className="sw" style={{ background: draft.outfit.batik }} /> batik</span>}
                   {draft.outfit.glasses && <span className="chip">kacamata</span>}
+                  {draft.outfit.curly && <span className="chip">rambut keriting</span>}
                   {draft.outfit.beard && <span className="chip"><i className="sw" style={{ background: draft.outfit.beard }} /> jenggot</span>}
                   {draft.outfit.moustache && <span className="chip"><i className="sw" style={{ background: draft.outfit.moustache }} /> kumis</span>}
                   {draft.outfit.crown && <span className="chip"><i className="sw" style={{ background: draft.outfit.crown }} /> mahkota</span>}
@@ -563,6 +564,11 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                     <input type="checkbox" checked={!!draft.outfit.glasses}
                       onChange={(e) => { touch(); setOut({ glasses: e.target.checked }); }} />
                     kacamata
+                  </label>
+                  <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.curly}
+                      onChange={(e) => { touch(); setOut({ curly: e.target.checked ? true : undefined }); }} />
+                    rambut keriting
                   </label>
                   <label className="chip" style={{ cursor: "pointer" }}>
                     <input type="checkbox" checked={!!draft.outfit.apron}

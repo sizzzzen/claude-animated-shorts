@@ -3,10 +3,11 @@
 // toon.ts draws), and the dashboard shows whatever the rules could not understand instead of dropping it silently.
 // No network, no model: the same sentence always produces the same document.
 import {
-  COLORS, ROLE_PRESETS, SKINS, SKIN_LABEL, defaultFlags, defaultWaktu, newId,
+  COLORS, ROLE_PRESETS, SKINS, SKIN_LABEL, defaultFlags, defaultWaktu, newId, shotCountOf,
 } from "../../templates/studio/spec";
 import type {
-  Action, Build, CastEntry, CharacterSpec, DialogLine, LocKind, LocationFlags, LocationSpec, ScriptSpec, SetPiece, Twist, Waktu,
+  Action, Build, CameraRecipe, CastEntry, CharacterSpec, DialogLine, FocusObject, LocKind, LocationFlags, LocationSpec,
+  SceneCast, SceneFx, SceneSpec, ScriptSpec, SetPiece, Twist, Waktu,
 } from "../../templates/studio/spec";
 import type { Outfit } from "../../templates/studio/toon";
 import { walkSpan } from "../../templates/studio/story";
@@ -91,6 +92,7 @@ const ROLE_RULES: [RegExp, string][] = [
   [/\b(nenek|eyang putri|nini)\b/, "nenek"],
   [/\b(tentara|prajurit|serdadu)\b/, "tentara"],
   [/\b(pedagang|bakul|penjual|warung)\b/, "pedagang"],
+  [/\b(pelajar|murid|siswa|santri|anak sma|anak sekolahan)\b/, "pelajar"],
   [/\b(pemudi|gadis)\b/, "pemudi"],
   [/\b(pemuda|remaja|perjaka)\b/, "pemuda"],
   [/\b(anak|bocah|kid|putra|putri)\b/, "anak"],
@@ -107,7 +109,7 @@ export const roleOf = (prompt: string) => {
 
 const ROLE_LABEL: Record<string, string> = {
   bapak: "Bapak", ibu: "Ibu", anak: "Anak", kakek: "Kakek", nenek: "Nenek", pedagang: "Pedagang", tentara: "Tentara",
-  pemuda: "Pemuda", pemudi: "Pemudi", muslimah: "Muslimah",
+  pemuda: "Pemuda", pemudi: "Pemudi", muslimah: "Muslimah", pelajar: "Pelajar",
 };
 
 /** "Bapak Budi", "Bu Dwi", "bernama Sari", "namanya Joko" â€” an honorific stays part of the name; otherwise the role label */
@@ -163,6 +165,12 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
     if (has(c, /\b(rambut|sanggul|gelung|digelung)\b/)) {
       outfit.hat = "hair";
       outfit.hair = col ?? outfit.hair ?? "#221d20";
+      hit = true;
+    }
+    if (has(c, /\b(keriting|ikal|kribo|curly)\b/)) {
+      outfit.hat = outfit.hat === "hair" || !outfit.hat ? "hair" : outfit.hat;
+      outfit.hair = outfit.hair ?? "#1b181a";
+      outfit.curly = true;
       hit = true;
     }
 
@@ -242,7 +250,10 @@ export const idFor = (name: string, taken: string[]) => newId(name, taken);
 // ---------------- location ----------------
 const KIND_WORDS: Record<LocKind, RegExp> = {
   sawah: /\b(sawah|padi|terasering|teras|kampung|desa|gunung|ladang|lumpur|kerbau|layang|langit|petak|bund)\b/g,
-  pasar: /\b(pasar|los|tenda|terpal|dagang|dagangan|sayur|beras|keranjang|karung|pedagang|gang|warung|pagi)\b/g,
+  pasar: /\b(pasar|los|tenda|terpal|dagang|dagangan|sayur|beras|keranjang|karung|pedagang|gang pasar|warung|pagi)\b/g,
+  kamar: /\b(kamar|kamar tidur|tidur|kasur|ranjang|bantal|selimut|jam dinding|meja belajar|lemari|jendela|bangun|alarm)\b/g,
+  gang: /\b(gang|lorong|jalan sempit|pagar|jemuran|tiang listrik|komplek|perumahan|tetangga|sepeda|motor)\b/g,
+  sekolah: /\b(sekolah|sma|smk|smp|gerbang|satpam|halaman|kelas|papan nama|upacara|pelajar|seragam)\b/g,
 };
 
 const countOf = (c: string): number | undefined => {
@@ -260,12 +271,11 @@ export type LocDraft = {
 
 export const parseLocation = (prompt: string): LocationSpec => {
   const p = norm(prompt);
-  const sawah = (p.match(KIND_WORDS.sawah) ?? []).length;
-  const pasar = (p.match(KIND_WORDS.pasar) ?? []).length;
-  const kind: LocKind = has(p, /\bpasar\b/) && !has(p, /\b(sawah|padi|terasering|ladang)\b/)
-    ? "pasar"
-    : has(p, /\b(sawah|padi|terasering|ladang|gunung|kerbau)\b/) ? "sawah"
-      : pasar > sawah ? "pasar" : "sawah";
+  // longest kind-word hit wins; ties keep the older kinds first so a plain "pasar" prompt stays a market
+  const KIND_ORDER: LocKind[] = ["sawah", "pasar", "kamar", "gang", "sekolah"];
+  const hits = KIND_ORDER.map((k) => ({ kind: k, n: (p.match(KIND_WORDS[k]) ?? []).length }))
+    .sort((a, b) => b.n - a.n);
+  const kind: LocKind = hits[0].n > 0 ? hits[0].kind : "sawah";
   const waktu: Waktu = /\b(pagi|subuh|fajar|pasar pagi)\b/.test(p)
     ? "pagi"
     : /\b(senja|sore|petang|magrib|sunset)\b/.test(p) ? "senja" : defaultWaktu(kind);
@@ -292,16 +302,22 @@ export const parseLocation = (prompt: string): LocationSpec => {
       props.palem = Math.max(0, Math.min(12, countOf(c) ?? props.palem));
       hit = true;
     }
+    if (has(c, /\b(jam dinding|jam)\b/)) { props.jam = true; hit = true; }
+    if (has(c, /\b(papan nama|papan sekolah|nama sekolah|gerbang)\b/)) { props.papan = true; hit = true; }
     if (has(c, /\b(senja|sore|petang|magrib)\b/) || has(c, /\b(pagi|subuh|fajar)\b/)) hit = true;
     // dressing the sets already build (volcano, baskets, sacks, bulbs, gang): understood, no flag of its own
     if (has(c, /\b(gunung|kabut|kerbau|layang|teras|terasering|jerami|keranjang|karung|sayur|buah|beras|lampu|bohlam|gang|tikar|dagangan|ikan|ayam)\b/)) hit = true;
+    if (kind === "kamar" && has(c, /\b(tempat tidur|kasur|ranjang|bantal|selimut|lemari|meja|jendela|tirai|karpet|sapu|buku|seragam|sepatu)\b/)) hit = true;
+    if (kind === "gang" && has(c, /\b(pagar|jemuran|tiang listrik|komplek|perumahan|tetangga|sepeda|motor|genangan|kusen|cat)\b/)) hit = true;
+    if (kind === "sekolah" && has(c, /\b(sma|smk|smp|satpam|halaman|pot bunga|pohon|parkir|upacara|bendera|pos)\b/)) hit = true;
     if (!hit) {
       const u = unknown(raw);
       if (u) unsupported.push(u);
     }
   }
 
-  const base = kind === "pasar" ? "Pasar" : "Sawah";
+  const KIND_BASE: Record<LocKind, string> = { sawah: "Sawah", pasar: "Pasar", kamar: "Kamar", gang: "Gang", sekolah: "Sekolah" };
+  const base = KIND_BASE[kind];
   const label = waktu === "pagi" ? "Pagi" : "Senja";
   const named = prompt.match(/\b(?:bernama|namanya)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
   return {
@@ -321,6 +337,14 @@ export const parseLocation = (prompt: string): LocationSpec => {
 export const ACT_WORDS: [RegExp, Action][] = [
   [/\b(melambai|lambai|menyapa)\b/, "melambai"],
   [/\b(tertawa|ketawa|ngakak|tersenyum)\b/, "tertawa"],
+  [/\b(bangun|terbangun|bangun tidur)\b/, "bangun"],
+  [/\b(tidur|tertidur|tidur pulas|bermimpi|ngorok)\b/, "tidur"],
+  [/\b(panik|kalang kabut|kelabakan)\b/, "panik"],
+  [/\b(disiram|diguyur|disemprot|kena cipratan|basah kuyup|basah semua)\b/, "kaget"],
+  [/\b(mandi kilat|mandi|guyur|siram air)\b/, "mandi"],
+  [/\b(berpakaian|pakai seragam|berseragam|ganti baju|memakai baju)\b/, "berpakaian"],
+  [/\b(finish|garis finish|masuk gerbang|sampai di gerbang)\b/, "finish"],
+  [/\b(tertunduk|menunduk|berlutut|malu-malu)\b/, "tertunduk"],
   [/\b(menunjuk|tunjuk|menunjuk ke)\b/, "menunjuk"],
   [/\b(menawarkan|tawarkan|menawari|promo|obral)\b/, "menawarkan"],
   [/\b(marah|kesal|geram|mengomel|memarahi|memaki)\b/, "marah"],
@@ -363,9 +387,9 @@ const ownAction = (ch: CharacterSpec, raw: string): Action | null => {
 const SLOTS: [number, number][] = [[-1.2, 1.4], [1.3, 1.1], [-0.3, 2.0], [2.3, 1.6], [-2.5, 1.7]];
 
 // ---------------- comedy dialogue ----------------
-/** the three shots a cast entry plays (mirrors Naskah.tsx) */
-const actsOf = (c: CastEntry): [Action, Action, Action] =>
-  c.actions && c.actions.length === 3 ? [c.actions[0], c.actions[1], c.actions[2]] : [c.action, c.action, c.action];
+/** the shots a cast entry plays (mirrors Naskah.tsx); a longer film reads a longer list */
+const actsOf = (c: CastEntry): Action[] =>
+  c.actions && c.actions.length ? c.actions : [c.action];
 
 /** a 15 s chicken-stall story gets a tight 7-line comedy exchange timed to the knock and the twist; everything else
  *  gets one or two light lines prompted by the cast's actions. The lines are ordinary `dialog` entries afterwards,
@@ -442,19 +466,192 @@ const autoDialog = (
   return done();
 };
 
+// ---------------- multi-scene storyboards ----------------
+/** place words that open a new scene in a prompt (narrower than the location document's own KIND_WORDS: verbs like
+ *  "bangun" are an action, not a room) */
+const SCENE_HINT: Record<LocKind, RegExp> = {
+  kamar: /\b(kamar|kamar tidur|tempat tidur|kasur|ranjang|bantal|selimut|meja belajar|lemari|jam dinding|jendela|kamar mandi)\b/,
+  gang: /\b(gang|lorong|jalan sempit|komplek|perumahan|jemuran|tiang listrik)\b/,
+  sekolah: /\b(sekolah|sma|smk|smp|gerbang|satpam|papan nama|halaman sekolah|kelas|upacara)\b/,
+  pasar: /\b(pasar|los|tenda|terpal|lapak)\b/,
+  sawah: /\b(sawah|padi|terasering|kampung|desa|gunung|ladang|bund)\b/,
+};
+
+/** the library location a clause names (full name tokens first, then its kind's place words) */
+const placeOf = (clause: string, locations: LocationSpec[]): LocationSpec | undefined => {
+  const c = norm(clause);
+  const named = locations
+    .map((l) => ({ l, n: l.name.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && c.includes(` ${w} `)).length }))
+    .sort((a, b) => b.n - a.n)[0];
+  if (named && named.n > 0) return named.l;
+  const kinds = (Object.keys(SCENE_HINT) as LocKind[])
+    .map((k) => ({ k, n: (c.match(new RegExp(SCENE_HINT[k].source, "g")) ?? []).length }))
+    .sort((a, b) => b.n - a.n);
+  return kinds[0]?.n > 0 ? locations.find((l) => l.kind === kinds[0].k) : undefined;
+};
+
+/** camera + focus object words in a clause (a scene with no camera words falls back to the set's house framing) */
+const cameraOf = (c: string): { camera: CameraRecipe; focusObject?: FocusObject } => {
+  const focusObject: FocusObject | undefined = /\bjam\b/.test(c) ? "jam" : /\bgerbang\b/.test(c) ? "gerbang" : undefined;
+  if (/\b(dari atas|tampak atas|kamera atas|overhead|bird'?s?[- ]eye)\b/.test(c)) return { camera: "atas" };
+  if (/\bzoom\b/.test(c)) return { camera: "zoom", focusObject };
+  if (/\b(fokus ke|menyorot|close[- ]?up ke)\b/.test(c) && focusObject) return { camera: "zoom", focusObject };
+  if (/\b(dari depan|depan kamera|menghadap kamera|ke arah kamera|dikejar kamera|kamera depan)\b/.test(c)) return { camera: "depan" };
+  if (/\b(close[- ]?up|dekat|wajah)\b/.test(c)) return { camera: "dekat" };
+  if (/\b(medium|sedang)\b/.test(c)) return { camera: "sedang" };
+  if (/\b(lebar|wide|jauh)\b/.test(c)) return { camera: "lebar" };
+  return { camera: "auto" };
+};
+
+/** where a character is blocked inside a scene: bed for a sleeper, in front of the gate at school, a lane run for
+ *  the front camera; everything else takes the generic stage slots */
+const blockingFor = (loc: LocationSpec, act: Action, cam: CameraRecipe, i: number): Pick<SceneCast, "at" | "facing" | "to"> => {
+  if (loc.kind === "kamar" && (act === "tidur" || cam === "atas")) return { at: [2.35, -1.55], facing: 1 };
+  if (loc.kind === "sekolah") return { at: [-0.4 + 0.9 * i, 1.2 - 0.35 * i], facing: 1 };
+  if (loc.kind === "gang" && cam === "depan") return { at: [0, 0.9], to: [0, 7.1], facing: 1 };
+  if (loc.kind === "kamar") return { at: [0.3 + 0.8 * i, 0.5 - 0.3 * i], facing: 1 };
+  return { at: [...SLOTS[i % SLOTS.length]] as [number, number], facing: i % 2 ? 1 : -1 };
+};
+
+const PURE_DUR = /^\s*(?:(?:total|durasi|lama|film)\s+)?\d{1,2}\s*(?:detik|dtk)\s*$/i;
+
+/** read a prompt into storyboard scenes: every clause that names a place (or a new focus object such as the wall clock)
+ *  opens a scene; following clauses without a place belong to the scene they follow. Returns null for a plain
+ *  single-location prompt so the classic 3-beat parser keeps handling those unchanged. */
+const parseScenes = (prompt: string, characters: CharacterSpec[], locations: LocationSpec[]):
+  { scenes: SceneSpec[]; cast: CastEntry[]; seconds: number; locationId: string } | null => {
+  if (!locations.length) return null;
+  type G = { raw: string[]; loc?: LocationSpec; camera?: CameraRecipe; focusObject?: FocusObject };
+  const groups: G[] = [];
+  let total: number | null = null;
+  const mentions = (raw: string) => {
+    const c = norm(raw);
+    return characters.some((ch) => {
+      const nm = ch.name.toLowerCase(), last = nm.split(/\s+/).slice(-1)[0];
+      return c.includes(` ${nm} `) || c.includes(` ${last} `);
+    });
+  };
+  for (const raw of clauses(prompt)) {
+    if (!raw.trim()) continue;
+    if (PURE_DUR.test(raw)) {
+      const m = raw.match(/\d{1,2}/);
+      if (m) total = Number(m[0]);
+      continue;
+    }
+    const c = norm(raw);
+    const td = c.match(/\b(?:durasi|selama|total)\s+(\d{1,2})\s*(?:detik|dtk)\b/);
+    if (td) {
+      total = Number(td[1]);
+      if (/^\s*(?:durasi|selama|total)\b/i.test(raw)) continue;
+    }
+    const loc = placeOf(raw, locations);
+    const cam = cameraOf(c);
+    const isObjBeat = /\b(jam dinding|jam|gerbang)\b/.test(c);
+    const cur = groups[groups.length - 1];
+    const curText = cur ? norm(cur.raw.join(" ")) : "";
+    const hasAction = characters.some((ch) => ownAction(ch, raw));
+    const sameObj = isObjBeat && cur && /\b(jam|gerbang)\b/.test(curText) && cur.loc?.kind === loc?.kind;
+    // a place word only opens a scene when something happens there (a character, an action, a camera move or a new
+    // focus object); a landscape aside like "sekolah terlihat di ujung" stays with the current scene
+    const opens = !!loc && (!cur || mentions(raw) || hasAction || cam.camera !== "auto" || (isObjBeat && !sameObj));
+    let g: G;
+    if (opens || !cur) { g = { raw: [], ...(loc ? { loc } : {}) }; groups.push(g); }
+    else g = cur;
+    g.raw.push(raw);
+    if (loc && (opens || !g.loc)) g.loc = loc;
+    if (cam.camera !== "auto") g.camera = cam.camera;
+    if (cam.focusObject) g.focusObject = cam.focusObject;
+  }
+  const live = groups.filter((g) => g.raw.length);
+  // a leading action clause before the first place word inherits the first place mentioned
+  for (let i = 0; i < live.length; i++) if (!live[i].loc) live[i].loc = (live.slice(i + 1).find((g) => g.loc) ?? live.slice(0, i).reverse().find((g) => g.loc))?.loc;
+  for (const g of live) if (!g.loc) g.loc = locations[0];
+  if (live.length < 2) return null;
+
+  const texts = live.map((g) => g.raw.join(", "));
+  const explicit = live.map((g) => {
+    const m = norm(g.raw.join(" ")).match(/\b(\d{1,2})\s*(?:detik|dtk)\b/);
+    return m ? Math.max(1, Number(m[1])) : null;
+  });
+  const explicitSum = explicit.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const free = explicit.filter((s) => s === null).length;
+  const totalSec = Math.max(9, Math.min(60, Math.round((total ?? (explicitSum + free * 4)) * 10) / 10));
+  const each = free ? Math.max(1, Math.floor(((totalSec - explicitSum) / free) * 10) / 10) : 1;
+  const secs = explicit.map((s) => s ?? each);
+  const sum = secs.reduce((a, b) => a + b, 0);
+  if (Math.abs(sum - totalSec) > 0.05) {
+    const idx = free ? explicit.map((s, i) => (s === null ? i : -1)).filter((i) => i >= 0).pop()! : secs.length - 1;
+    secs[idx] = Math.max(1, Math.round((secs[idx] + (totalSec - sum)) * 10) / 10);
+  }
+
+  const scenes: SceneSpec[] = [];
+  const union = new Map<string, { first: Action; acts: Action[] }>();
+  live.forEach((g, si) => {
+    const text = texts[si], c = norm(text), loc = g.loc!;
+    const cam: CameraRecipe = g.camera ?? "auto";
+    const obj: FocusObject | undefined = g.focusObject
+      ?? (cam === "zoom" ? (loc.kind === "kamar" ? "jam" : loc.kind === "sekolah" ? "gerbang" : undefined) : undefined);
+    const scast: SceneCast[] = [];
+    const mentioned = characters.filter((ch) => {
+      const nm = ch.name.toLowerCase(), last = nm.split(/\s+/).slice(-1)[0];
+      return c.includes(` ${nm} `) || c.includes(` ${last} `);
+    });
+    mentioned.forEach((ch, i) => {
+      const act: Action = ownAction(ch, text) ?? "berdiri";
+      const pos = blockingFor(loc, act, cam, i);
+      scast.push({ characterId: ch.id, action: act, ...pos });
+      const u = union.get(ch.id) ?? { first: act, acts: [] };
+      u.acts.push(act); union.set(ch.id, u);
+    });
+    const fx: SceneFx[] = [];
+    if (/\b(ciprat|cipratan|disiram|diguyur|disemprot|basah kuyup|basah semua|kepercikan)\b/.test(c)) {
+      fx.push({ kind: "ciprat", at: 0.5, side: /\bkiri\b/.test(c) ? -1 : 1 });
+    }
+    const focusCharacterId = cam === "depan"
+      ? (scast.find((x) => x.action === "berlari" || x.action === "panik" || x.action === "finish")?.characterId ?? scast[0]?.characterId)
+      : undefined;
+    const words = text.replace(/\b\d{1,2}\s*(?:detik|dtk)\b/gi, "").split(",").map((s) => s.trim()).filter(Boolean);
+    scenes.push({
+      id: `adegan-${si + 1}`,
+      title: (words[0] ?? `Adegan ${si + 1}`).slice(0, 48),
+      locationId: loc.id,
+      seconds: secs[si],
+      camera: cam,
+      ...(cam === "zoom" && obj ? { focusObject: obj } : {}),
+      ...(focusCharacterId ? { focusCharacterId } : {}),
+      cast: scast,
+      ...(fx.length ? { fx } : {}),
+    });
+  });
+  const cast: CastEntry[] = [...union.entries()].map(([id, u], i) => ({
+    characterId: id, action: u.first, actions: u.acts, at: [...SLOTS[i % SLOTS.length]] as [number, number], facing: i % 2 ? 1 : -1,
+  }));
+  return { scenes, cast, seconds: totalSec, locationId: scenes[0].locationId };
+};
+
 export type ScriptDraft = { script: ScriptSpec; missing: string[] };
 
 export const parseScript = (prompt: string, characters: CharacterSpec[], locations: LocationSpec[]): ScriptDraft => {
   const p = norm(prompt);
   const missing: string[] = [];
+  // a multi-location prompt reads as storyboard scenes; a plain single-location prompt returns null here
+  const multi = parseScenes(prompt, characters, locations);
 
   // location: longest name match wins, else a kind keyword, else the first place
   const named = locations
     .map((l) => ({ l, n: l.name.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && p.includes(` ${w} `)).length }))
     .sort((a, b) => b.n - a.n)[0];
   let location = named && named.n > 0 ? named.l : undefined;
-  if (!location) location = locations.find((l) => l.kind === "sawah" && has(p, /\bsawah|padi|kampung\b/))
-    ?? locations.find((l) => l.kind === "pasar" && has(p, /\bpasar|los\b/)) ?? locations[0];
+  if (!location) {
+    const byKind = (k: LocKind) => locations.find((l) => l.kind === k);
+    location = (has(p, /\bsawah|padi\b/) && byKind("sawah"))
+      || (has(p, /\bkamar|kasur|bangun tidur|jam dinding\b/) && byKind("kamar"))
+      || (has(p, /\bgang|komplek|jemuran|tiang listrik\b/) && byKind("gang"))
+      || (has(p, /\bsekolah|sma|gerbang|satpam|pelajar\b/) && byKind("sekolah"))
+      || (has(p, /\bpasar|los\b/) && byKind("pasar"))
+      || locations[0];
+  }
+  if (multi) location = locations.find((l) => l.id === multi.locationId) ?? location;
 
   const found = characters
     .map((ch) => {
@@ -466,9 +663,9 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
     .sort((a, b) => b.n - a.n)
     .map((x) => x.ch);
 
-  const det = p.match(/\b(1[0-9]|20|9)\s*(?:detik|dtk)\b/);
-  const seconds = ([12, 15, 18] as const).reduce((best, s) =>
-    det && Math.abs(s - Number(det[1])) < Math.abs(best - Number(det[1])) ? s : best, 15 as 12 | 15 | 18);
+  const det = p.match(/\b(\d{1,2})\s*(?:detik|dtk)\b/);
+  const seconds = multi ? multi.seconds : det ? Math.max(9, Math.min(60, Number(det[1]))) : 15;
+  const n = shotCountOf(seconds);
 
   const cl = clauses(prompt);
   const mess = MESS_RE.test(p), anger = ANGER_RE.test(p);
@@ -483,9 +680,10 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
   for (const ch of found) {
     if (used.has(ch.id)) continue;
     used.add(ch.id);
-    // read the character's own clauses in story order: arrival -> mischief -> anger
-    const acts: (Action | null)[] = [null, null, null];
-    const exp = [false, false, false];
+    // read the character's own clauses in story order: arrival -> mischief -> anger (longer prompts also read the
+    // panic-pack actions: bangun, panik, mandi, berpakaian, finish, tertunduk)
+    const acts: (Action | null)[] = new Array(n).fill(null);
+    const exp = new Array(n).fill(false);
     for (let ci = 0; ci < cl.length; ci++) {
       const raw = cl[ci];
       const a = ownAction(ch, raw);
@@ -496,9 +694,9 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
     }
     // gaps: stand until the first scripted beat, and after a walk the character has arrived and stops
     let last: Action = "berdiri";
-    for (let s = 0; s < 3; s++) {
+    for (let s = 0; s < n; s++) {
       if (acts[s]) last = acts[s]!;
-      else acts[s] = last === "berjalan" || last === "berlari" ? "berdiri" : last;
+      else acts[s] = last === "berjalan" || last === "berlari" || last === "panik" ? "berdiri" : last;
       last = acts[s]!;
     }
     const i = cast.length;
@@ -519,7 +717,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
     });
   });
   const sellsChicken = has(p, /\bayam\b/) && (location?.kind === "pasar" || has(p, /\b(penjual|pedagang|dagang|jual|lapak|bakul)\b/));
-  const set: SetPiece[] | undefined = sellsChicken
+  const set: SetPiece[] | undefined = !multi && sellsChicken
     ? [{ kind: "lapak-ayam", characterId: vendor?.characterId ?? cast[0]?.characterId, knockAt: mess ? Math.round((seconds / 3 + 1.9) * 10) / 10 : undefined }]
     : undefined;
   const knockAt = set?.[0]?.knockAt;
@@ -562,14 +760,21 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
   });
 
   // the comedy plot twist: a discount turns the seller into sales mode late in the last shot, before the crane
-  const twistChar = set?.[0]?.characterId ?? cast[0]?.characterId;
-  const twist = has(p, DISCOUNT_RE) && twistChar
+  const twistChar = (multi ? multi.cast[0]?.characterId : set?.[0]?.characterId ?? cast[0]?.characterId);
+  let twist: Twist | undefined = has(p, DISCOUNT_RE) && twistChar
     ? { characterId: twistChar, action: "menawarkan" as Action, at: Math.round(seconds * 0.75 * 10) / 10 }
     : undefined;
-  if (twist) {
-    const te = cast.find((c) => c.characterId === twist.characterId);
+  const tw0 = twist;
+  if (tw0) {
+    const te = cast.find((c) => c.characterId === tw0.characterId);
     // the seller has to be angry or stern before the turn (never already offering)
     if (te && te.actions![2] === "menawarkan") te.actions![2] = anger ? "marah" : "berdiri";
+  }
+  // a storyboard film: the scenes are the timeline; `cast` is the union of everyone who appears in them
+  if (multi) {
+    cast.splice(0, cast.length, ...multi.cast);
+    const tw1 = twist;
+    if (tw1 && !cast.some((c) => c.characterId === tw1.characterId)) twist = undefined;
   }
   if (!cast.length) missing.push("sebut nama karakter (contoh: \"Pak Budi melambai\")");
 
@@ -585,6 +790,7 @@ export const parseScript = (prompt: string, characters: CharacterSpec[], locatio
       prompt,
       locationId: location?.id ?? "",
       cast,
+      ...(multi ? { scenes: multi.scenes } : {}),
       ...(set ? { set } : {}),
       ...(twist ? { twist } : {}),
       ...(dialog.length ? { dialog } : {}),
