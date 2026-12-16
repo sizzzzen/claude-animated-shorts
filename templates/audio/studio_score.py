@@ -20,18 +20,19 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import numpy as np
-from scipy.signal import lfilter
+from scipy.signal import lfilter, resample
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 
 from dsp import (SR, TAU, ns, rng, pan, place, fades, integrated, true_peak, write_wav, make_ir, convolve_st,
-                 hp, phase, tt, modal, dbg, shelf)  # noqa: E402
+                 hp, phase, tt, modal, dbg, shelf, biquad)  # noqa: E402
 from mix import limiter, TARGET_LUFS  # noqa: E402
 import instruments as I  # noqa: E402
 import sfx_gen as S  # noqa: E402
@@ -113,8 +114,33 @@ def rev_cym(dur, r, bright=1.7):
 
 
 # ---------------------------------------------------------------- dialogue voices (edge-tts, cached)
-def voice_spec(ch, tone="biasa"):
-    """character document + line tone -> (edge voice, rate, pitch). Women use Gadis, men Ardi, children Ardi pitched up."""
+# Edge only ships two Indonesian neural voices, so the cast is built from those two bases plus a per-character
+# "actor" chain: TTS rate/pitch, a resample pitch/formant shift (different body size, not just a higher voice),
+# EQ (chest vs. head voice), phrase gaps and a small gain offset. Two women therefore do not share one timbre.
+VOICE_ACTORS = {
+    "muslimah": dict(label="Bu Dwi", voice="id-ID-GadisNeural", rate=50, pitch=-28, shift=-0.6,
+                     hp=95, lowf=260, low=2.2, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.8, gap=0.09, drive=0.25),
+    "ibu": dict(label="Bu Susi", voice="id-ID-GadisNeural", rate=50, pitch=18, shift=0.0,
+                hp=150, lowf=300, low=-1.8, presf=4300, pres=2.4, airf=7500, air=1.8, gain=-0.6, gap=0.12, drive=0.0),
+    "pemudi": dict(label="pemudi", voice="id-ID-GadisNeural", rate=48, pitch=16, shift=0.2,
+                   hp=140, lowf=300, low=-1.0, presf=4400, pres=1.6, airf=7500, air=1.0, gain=-0.2, gap=0.06, drive=0.05),
+    "nenek": dict(label="nenek", voice="id-ID-GadisNeural", rate=30, pitch=-18, shift=-0.5,
+                  hp=110, lowf=280, low=1.2, presf=3600, pres=0.4, airf=7000, air=-0.5, gain=0.0, gap=0.09, drive=0.15),
+    "anak": dict(label="anak", voice="id-ID-ArdiNeural", rate=62, pitch=100, shift=4.0,
+                 hp=190, lowf=260, low=-4.0, presf=4800, pres=3.2, airf=7500, air=2.0, gain=0.4, gap=0.05, drive=0.15),
+    "bapak": dict(label="bapak", voice="id-ID-ArdiNeural", rate=36, pitch=-26, shift=-0.7,
+                  hp=80, lowf=220, low=2.5, presf=3600, pres=0.2, airf=7000, air=-0.5, gain=0.2, gap=0.06, drive=0.15),
+    "kakek": dict(label="kakek", voice="id-ID-ArdiNeural", rate=22, pitch=-38, shift=-1.0,
+                  hp=90, lowf=240, low=1.8, presf=3400, pres=0.0, airf=6800, air=-0.8, gain=0.0, gap=0.10, drive=0.2),
+    "pria": dict(label="pria", voice="id-ID-ArdiNeural", rate=40, pitch=0, shift=0.0,
+                 hp=90, lowf=260, low=0.8, presf=3800, pres=0.8, airf=7500, air=0.0, gain=0.0, gap=0.055, drive=0.1),
+    "wanita": dict(label="wanita", voice="id-ID-GadisNeural", rate=46, pitch=10, shift=0.0,
+                   hp=130, lowf=300, low=-0.6, presf=4200, pres=1.2, airf=7500, air=0.6, gain=-0.2, gap=0.06, drive=0.05),
+}
+
+
+def voice_profile(ch, tone="biasa"):
+    """character document + line tone -> an acting profile (edge voice, prosody, timbre shift, EQ, gaps)."""
     ch = ch or {}
     role = ch.get("role", "") or ""
     name = ch.get("name", "") or ""
@@ -125,32 +151,77 @@ def voice_spec(ch, tone="biasa"):
     except (TypeError, ValueError):
         scale = 1.0
     female = role in FEMALE_ROLES or name.startswith(("Bu ", "Ibu ", "Mbak ", "Nenek "))
-    if role == "anak" or build == "kid" or scale < 0.9:
-        voice, rate, pitch = "id-ID-ArdiNeural", 64, 55          # boyish, fast and cheeky
+    if role in VOICE_ACTORS:
+        key = role
+    elif role == "anak" or build == "kid" or scale < 0.9:
+        key = "anak"
+    elif role in ("bapak", "pedagang", "tentara"):
+        key = "bapak"
     elif female:
-        voice = "id-ID-GadisNeural"
-        if role == "muslimah":
-            rate, pitch = 52, -6                                 # the vendor: a touch lower and brisker
-        elif role == "ibu":
-            rate, pitch = 54, 8
-        elif role == "pemudi":
-            rate, pitch = 52, 10
-        elif role == "nenek":
-            rate, pitch = 34, -6
-        else:
-            rate, pitch = 52, 6
+        key = "wanita"
     else:
-        voice = "id-ID-ArdiNeural"
-        if role in ("bapak", "pedagang", "tentara"):
-            rate, pitch = 46, -2
-        elif role == "kakek":
-            rate, pitch = 32, -10
-        else:
-            rate, pitch = 48, 4
+        key = "pria"
+    prof = dict(VOICE_ACTORS[key])
+    # a character document may override any part of its voice (e.g. "voice": {"pitch": -34, "rate": 56})
+    override = ch.get("voice") or {}
+    if isinstance(override, dict):
+        for k in ("voice", "rate", "pitch", "shift", "hp", "lowf", "low", "presf", "pres", "airf", "air", "gain", "gap", "drive"):
+            if k in override:
+                prof[k] = override[k]
     dr, dp = TONE_MOD.get(tone or "biasa", (0, 0))
-    rate = int(max(-20, min(90, rate + dr)))
-    pitch = int(max(-40, min(90, pitch + dp)))
-    return voice, f"{rate:+d}%", f"{pitch:+d}Hz"
+    prof["rate"] = int(max(-20, min(100, int(prof["rate"]) + dr)))
+    prof["pitch"] = int(max(-50, min(100, int(prof["pitch"]) + dp)))
+    prof["key"] = key
+    prof["tone"] = tone or "biasa"
+    return prof
+
+
+def voice_spec(ch, tone="biasa"):
+    """compact form used in logs/cache keys: (edge voice, rate, pitch)."""
+    prof = voice_profile(ch, tone)
+    return prof["voice"], f"{prof['rate']:+d}%", f"{prof['pitch']:+d}Hz"
+
+
+def performance_chunks(text, prof, tone):
+    """split a line into acted phrases: each gets its own TTS pass, punctuation accent and a breath-sized gap."""
+    raw = re.split(r"(?<=[!?])\s+|(?<=\.)\s+|(?<=…)\s*", str(text).strip())
+    parts = [p.strip() for p in raw if p.strip() and re.search(r"\w", p)]
+    if not parts:
+        parts = [str(text).strip()]
+    plan = []
+    for i, part in enumerate(parts):
+        rate, pitch, level = prof["rate"], prof["pitch"], 1.0
+        if "?" in part:
+            pitch += 8
+        if part.endswith("!"):
+            rate += 4
+            pitch += 3
+            level += 0.10
+        elif part.endswith("..."):
+            rate -= 7
+            pitch -= 2
+            level -= 0.10
+        if i == 0 and len(parts) > 1:
+            rate += 2
+            level += 0.03
+        if i == len(parts) - 1:
+            if tone == "kesal":
+                pitch -= 4
+            elif tone == "jual":
+                rate += 2
+                pitch += 3
+                level += 0.05
+            elif tone == "kaget":
+                pitch += 4
+                level += 0.05
+            elif tone == "takut":
+                rate += 4
+        gap = prof["gap"] if i < len(parts) - 1 else 0.0
+        if i == len(parts) - 2 and tone in ("jual", "kesal", "kaget"):
+            gap += 0.06                      # beat before the punchline
+        plan.append({"text": part, "rate": max(-20, min(100, rate)), "pitch": max(-50, min(100, pitch)),
+                     "gap": gap, "level": max(0.82, min(1.18, level))})
+    return plan
 
 
 def ffmpeg_exe():
@@ -216,8 +287,37 @@ def load_cast(script):
     return out
 
 
+def pitch_shift(x, semitones):
+    """resample-based shift: moves pitch and formants together (body size), so a pitched-up man becomes a boy."""
+    if abs(semitones) < 0.05:
+        return x
+    n = max(1, int(round(len(x) / (2.0 ** (semitones / 12.0)))))
+    return resample(x, n)
+
+
+def peak_eq(x, f, gain_db, q=0.9):
+    if abs(gain_db) < 0.05:
+        return x
+    b, a = biquad("peak", f, q, gain_db)
+    return lfilter(b, a, x)
+
+
+def shape_voice(x, prof):
+    """one actor chain per line: timbre shift, high-pass, chest/head shelves, presence peak, fades."""
+    x = pitch_shift(x, prof["shift"])
+    x = hp(x, prof["hp"], 2)
+    x = shelf(x, prof["lowf"], prof["low"], "low")
+    x = peak_eq(x, prof["presf"], prof["pres"])
+    x = shelf(x, prof["airf"], prof["air"], "high")
+    drive = float(prof.get("drive", 0.0) or 0.0)
+    if drive > 0:
+        x = np.tanh(x * (1.0 + drive)) / np.tanh(1.0 + drive)
+    x = x / max(1e-9, np.abs(x).max()) * 0.95
+    return fades(x, 0.008, 0.05)
+
+
 def prepare_dialog(script, no_voice=False):
-    """Synthesize the script's `dialog` lines (cached mp3 per voice/rate/pitch/text) and return trimmed mono buffers."""
+    """Synthesize the script's `dialog` lines (cached mp3 per acted phrase) and return shaped mono buffers."""
     lines = [l for l in (script.get("dialog") or []) if str(l.get("text", "")).strip()]
     res = {"lines": [], "warn": "", "skipped": no_voice or not lines}
     if res["skipped"]:
@@ -238,14 +338,21 @@ def prepare_dialog(script, no_voice=False):
     for order, l in enumerate(sorted(lines, key=lambda l: float(l.get("at", 0.0)))):
         cid = str(l.get("characterId", ""))
         text = str(l["text"]).strip()
-        voice, rate, pitch = voice_spec(cast.get(cid), l.get("tone", "biasa"))
-        path = voice_cache_path(voice, rate, pitch, text)
-        meta = {"order": order, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
-                "tone": l.get("tone", "biasa"), "voice": voice, "rate": rate, "pitch": pitch, "path": path,
-                "pi": idx.get(cid, order) % len(PAN_BY_INDEX)}
-        metas.append(meta)
-        if not os.path.exists(path):
-            jobs.append({**meta, "tmp": path + ".part.mp3"})
+        tone = l.get("tone", "biasa")
+        prof = voice_profile(cast.get(cid), tone)
+        chunks = []
+        for c in performance_chunks(text, prof, tone):
+            rate, pitch = f"{c['rate']:+d}%", f"{c['pitch']:+d}Hz"
+            path = voice_cache_path(prof["voice"], rate, pitch, c["text"])
+            cm = {**c, "rate": rate, "pitch": pitch, "path": path}
+            chunks.append(cm)
+            if not os.path.exists(path):
+                jobs.append({"text": c["text"], "voice": prof["voice"], "rate": rate, "pitch": pitch,
+                             "path": path, "tmp": path + ".part.mp3"})
+        metas.append({"order": order, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
+                      "tone": tone, "voice": prof["voice"], "rate": f"{prof['rate']:+d}%",
+                      "pitch": f"{prof['pitch']:+d}Hz", "profile": prof, "chunks": chunks,
+                      "pi": idx.get(cid, order) % len(PAN_BY_INDEX)})
     if jobs:
         try:
             asyncio.run(_synth_all(jobs))
@@ -261,14 +368,27 @@ def prepare_dialog(script, no_voice=False):
                 except OSError:
                     pass
     for m in metas:
-        if not os.path.exists(m["path"]):
+        xs, missing = [], False
+        for cm in m["chunks"]:
+            if not os.path.exists(cm["path"]):
+                missing = True
+                break
+            try:
+                x = decode_voice(cm["path"], ffmpeg)
+            except Exception as e:
+                print(f"  voice decode gagal ({cm['text'][:24]}...): {e}")
+                missing = True
+                break
+            if x is None or len(x) < ns(0.06):
+                missing = True
+                break
+            xs.append(x * float(cm.get("level", 1.0)))
+            if cm["gap"] > 0:
+                xs.append(np.zeros(ns(cm["gap"])))
+        if missing or not xs:
             continue
-        try:
-            x = decode_voice(m["path"], ffmpeg)
-        except Exception as e:
-            print(f"  voice decode gagal ({m['text'][:24]}...): {e}")
-            continue
-        if x is None or len(x) < ns(0.08):
+        x = shape_voice(np.concatenate(xs), m["profile"])
+        if len(x) < ns(0.08):
             continue
         m["x"] = x
         m["dur"] = len(x) / SR
@@ -537,16 +657,18 @@ def score(script, no_voice=False):
     V = np.zeros((2, N))
     if dlg["lines"]:
         for m in dlg["lines"]:
-            x = hp(m["x"], 90, 2)
-            x = shelf(x, 3200, 2.0, "high")
+            prof = m["profile"]
+            x = m["x"] * dbg(prof["gain"])
             rms = float(np.sqrt((x ** 2).mean()))
             x = x * (dbg(-18.0) / max(1e-9, rms))                 # even speech level line to line
             pan_x = PAN_BY_INDEX[m["pi"]]
             place(V, pan(x, pan_x), m["at"], 1.0)
             a, b = max(0.0, m["at"]), min(sec, m["at"] + m["dur"])
             spans.append((a, b))
-            line_info.append({"at": round(a, 2), "dur": round(m["dur"], 2), "characterId": m["characterId"]})
-            print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {m['voice'].split('-')[-1][:6]} {m['rate']:>4s} {m['pitch']:>5s}  {m['text']}")
+            line_info.append({"at": round(a, 2), "dur": round(m["dur"], 2), "characterId": m["characterId"],
+                              "voice": prof["key"]})
+            print(f"  voice  {a:5.2f}-{b:5.2f} s  p{pan_x:+.2f}  {prof['label']:<9s} {m['voice'].split('-')[-1][:6]}"
+                  f" {m['rate']:>4s} {m['pitch']:>5s} shift{prof['shift']:+.1f}  {m['text']}")
         room = make_ir(0.55, 51, pre=0.012, hf=2.2)
         V = V + 0.09 * convolve_st(V.mean(0), room)
         active = np.zeros(N, bool)

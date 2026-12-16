@@ -14,13 +14,19 @@ import { LensBlur, GrainEffect } from "./lensblur";
 import { GradeEffect, GRADES, GRADE_STRENGTH, gradeFor } from "./grade";
 import { Kit } from "./build";
 import { makeTimeline } from "./story";
-import type { DialogLine, FilmProps } from "./spec";
+import type { DialogLine, DialogTone, FilmProps } from "./spec";
 
 /** frames the script renders to: three equal shots at 30 fps */
 export const studioFrames = (props: FilmProps) => Math.round(props.script.seconds * 30);
 
+/** approximate spoken speed per tone (chars/s) for the acted voices; captions follow the speech, not a narrator pace */
+const CAPTION_CPS: Record<DialogTone, number> = {
+  biasa: 11.5, jual: 16, kesal: 16, usil: 32, takut: 28, kaget: 14,
+};
+
 /** how long a caption stays up when the script has no measured duration: about the speech length, capped by the next line */
-export const captionDur = (text: string) => Math.min(4.2, Math.max(1.0, 0.28 + text.length / 9.5));
+export const captionDur = (text: string, tone: DialogTone = "biasa") =>
+  Math.min(4.2, Math.max(0.9, 0.2 + text.length / (CAPTION_CPS[tone] ?? 12)));
 
 /** the line on screen at film time t (dialog sorted by start; a line gives way to the next one) */
 export const captionAt = (props: FilmProps, t: number): { line: DialogLine; name: string; end: number } | null => {
@@ -28,7 +34,7 @@ export const captionAt = (props: FilmProps, t: number): { line: DialogLine; name
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const next = lines[i + 1];
-    const end = Math.min(l.at + captionDur(l.text), (next ? next.at : props.script.seconds) - 0.01, props.script.seconds);
+    const end = Math.min(l.at + captionDur(l.text, l.tone), (next ? next.at : props.script.seconds) - 0.01, props.script.seconds);
     if (t >= l.at && t < end && end > l.at) {
       const name = props.characters.find((c) => c.id === l.characterId)?.name ?? l.characterId;
       return { line: l, name, end };

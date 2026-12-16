@@ -386,9 +386,11 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               )}
               <p className="note" style={{ marginBottom: 0 }}>
                 Tiap baris disulihkan jadi suara oleh <code>templates/audio/studio_score.py</code> memakai edge-tts (suara
-                Indonesia Gadis & Ardi; sekali <code>pip install edge-tts</code>, lalu tiap baris di-cache di
-                <code>public/library/audio/voice/</code>). Musik mengecil otomatis saat dialog, dan kalimat tampil sebagai teks
-                di bawah gambar. Geser kolom detik untuk mengatur jeda; aksen suara mengikuti karakter dan gaya bicara.
+                Indonesia Gadis & Ardi; sekali <code>pip install edge-tts</code>, lalu tiap frasa di-cache di
+                <code>public/library/audio/voice/</code>). Setiap karakter punya timbre sendiri — Bu Dwi lebih rendah dan
+                hangat, Bu Susi lebih tinggi dan terang, Joko suara anak yang cepat — dan kalimat dipecah jadi frasa pendek
+                dengan jeda serta aksen per tanda baca, bukan dibaca seperti narator. Musik mengecil otomatis saat dialog, dan
+                kalimat tampil sebagai teks di bawah gambar. Geser kolom detik untuk mengatur jeda.
               </p>
 
               <div className="hr" />

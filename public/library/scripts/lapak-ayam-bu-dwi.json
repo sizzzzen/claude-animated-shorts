@@ -68,25 +68,25 @@
     },
     {
       "characterId": "bu-susi",
-      "at": 2.82,
+      "at": 2.42,
       "text": "Satu kilo, Bu. Joko, jangan!",
       "tone": "biasa"
     },
     {
       "characterId": "joko",
-      "at": 5.82,
+      "at": 5.45,
       "text": "Cuma lihat... wah, gede banget!",
       "tone": "usil"
     },
     {
       "characterId": "bu-dwi",
-      "at": 7.24,
+      "at": 7.15,
       "text": "Dasar bocah! Ayamku jatuh!",
       "tone": "kesal"
     },
     {
       "characterId": "joko",
-      "at": 9.26,
+      "at": 9.05,
       "text": "Bukan aku, Bu! Baskomnya sendiri!",
       "tone": "takut"
     },
@@ -98,7 +98,7 @@
     },
     {
       "characterId": "bu-susi",
-      "at": 13.2,
+      "at": 12.9,
       "text": "Lho?! Dua kilo!",
       "tone": "kaget"
     }

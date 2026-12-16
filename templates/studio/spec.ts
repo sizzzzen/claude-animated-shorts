@@ -37,6 +37,8 @@ export type CharacterSpec = {
   /** world scale: 0.8 for a child, 1 for an adult */
   scale: number;
   prop?: "spool" | null;
+  /** optional voice-actor overrides read by studio_score.py (pitch, rate, shift, gap, EQ...); absent = role preset */
+  voice?: Record<string, string | number>;
   /** what the parser did not understand, shown in the UI instead of being silently dropped */
   unsupported?: string[];
   createdAt: string;

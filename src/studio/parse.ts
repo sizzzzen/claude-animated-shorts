@@ -383,18 +383,18 @@ const autoDialog = (
     const K = sp.knockAt ?? 6.9;
     const T = script.twist.at;
     push(vendor.characterId, 0.2, "Ayam segar! Masih bisa berkokok, lho!", "jual");
-    if (mother) push(mother.characterId, 2.82, culprit ? `Satu kilo, ${honor}. ${first(culprit.characterId)}, jangan!` : `Satu kilo, ya, ${honor}.`, "biasa");
+    if (mother) push(mother.characterId, 2.42, culprit ? `Satu kilo, ${honor}. ${first(culprit.characterId)}, jangan!` : `Satu kilo, ya, ${honor}.`, "biasa");
     if (culprit) {
-      push(culprit.characterId, K - 1.08, "Cuma lihat... wah, gede banget!", "usil");
+      push(culprit.characterId, K - 1.45, "Cuma lihat... wah, gede banget!", "usil");
       const call = chOf(culprit.characterId)?.role === "anak" ? "Dasar bocah!" : `Dasar ${first(culprit.characterId)}!`;
-      push(vendor.characterId, K + 0.34, `${call} Ayamku jatuh!`, "kesal");
-      push(culprit.characterId, K + 2.36, `Bukan aku, ${honor}! Baskomnya sendiri!`, "takut");
+      push(vendor.characterId, K + 0.25, `${call} Ayamku jatuh!`, "kesal");
+      push(culprit.characterId, K + 2.15, `Bukan aku, ${honor}! Baskomnya sendiri!`, "takut");
     } else {
-      push(vendor.characterId, K + 0.34, "Aduh! Ayamku jatuh!", "kesal");
+      push(vendor.characterId, K + 0.25, "Aduh! Ayamku jatuh!", "kesal");
     }
     push(vendor.characterId, T + 0.14, "Eits! Setengah harga!", "jual");
-    if (mother) push(mother.characterId, T + 1.9, "Lho?! Dua kilo!", "kaget");
-    else if (culprit) push(culprit.characterId, T + 1.9, "Lho?! Aku juga!", "kaget");
+    if (mother) push(mother.characterId, T + 1.6, "Lho?! Dua kilo!", "kaget");
+    else if (culprit) push(culprit.characterId, T + 1.6, "Lho?! Aku juga!", "kaget");
     return done();
   }
 

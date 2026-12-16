@@ -263,18 +263,25 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   `seconds * 48000` samples; writes `public/library/audio/<id>.wav` and `out/naskah/<id>-score.wav`.
 - **Spoken dialogue + captions.** When the script has `dialog` lines, the same script voices them with Microsoft Edge's
   neural Indonesian voices through `edge-tts` (`pip install edge-tts`; only `id-ID-GadisNeural` and `id-ID-ArdiNeural`
-  exist). Voice casting follows the character document: `anak` / `build: "kid"` / `scale < 0.9` → Ardi pitched up,
-  female roles (`ibu`, `muslimah`, `pemudi`, `nenek`) or honorific names (Bu/Ibu/Mbak/Nenek) → Gadis, others → Ardi;
-  each tone shifts rate/pitch (e.g. `jual` brighter and faster, `kesal` lower, `kaget` high). Each line is cached by
-  hash of voice+rate+pitch+text under `public/library/audio/voice/` (git-ignored), trimmed of TTS silence, high-passed
-  at 90 Hz, presence-shelved, given a short room, levelled, and panned by cast order (index 0 centre, 1 left, 2
-  right). The music bed sidechain-ducks about 6 dB under each line (attack 40 ms, release 110 ms), the voice bus sits
-  about 6 dB over the ducked bed, and the whole mix is remastered to −15.0 LUFS / −1.2 dBTP. If `edge-tts` is missing
-  or offline on a cache miss, the affected lines are skipped with a warning and the score still renders; `--no-voice`
-  (also on `render:studio`) forces that path. In the picture, `StudioFilm` draws the active line as a cream comic
-  bubble with the speaker's name pill, popping in at the bottom of the frame; its duration is estimated from the text
-  (`0.28 + length / 9.5` s, capped by the next line and the film end) so the script JSON never stores timing that the
-  re-render would not update, and the bubble gives way cleanly before the next speaker.
+  exist). Because two base voices must cover the whole cast, each character gets an **actor chain**, not just a higher
+  pitch: TTS rate/pitch, a resample formant shift (different body size), chest/head EQ shelves, presence peak, a touch
+  of saturation, a gain offset, a pan slot and its own phrase-gap length. The current cast is deliberately far apart:
+  Bu Dwi (Gadis, lower and chestier, centre), Bu Susi (Gadis, higher and brighter, left), Joko (Ardi, pitched to a
+  child, formants shifted +4 semitones, fast and bright, right). Tones add another layer: `jual` brighter and faster,
+  `kesal` lower and harder, `usil` cheeky, `takut` faster/higher, `kaget` high. Lines are split into acted phrases at
+  `!`, `?`, `.` and `…`; each phrase is synthesized separately with its own punctuation accent, chunk level and a
+  breath-sized gap, and punchlines get an extra beat. That is what stops the read sounding like one continuous
+  narrator. A character document can override any part of its profile, e.g. `"voice": {"pitch": -34, "rate": 56,
+  "shift": -0.8, "gap": 0.07}`. Each phrase is cached by hash of voice+rate+pitch+text under
+  `public/library/audio/voice/` (git-ignored), trimmed of TTS silence, concatenated with the gaps, then shaped and
+  panned by cast order (index 0 centre, 1 left, 2 right). The music bed sidechain-ducks about 6 dB under each line
+  (attack 40 ms, release 110 ms), the voice bus sits about 6 dB over the ducked bed, and the whole mix is remastered
+  to -15.0 LUFS / -1.2 dBTP. If `edge-tts` is missing or offline on a cache miss, the affected lines are skipped with a
+  warning and the score still renders; `--no-voice` (also on `render:studio`) forces that path. In the picture,
+  `StudioFilm` draws the active line as a cream comic bubble with the speaker's name pill, popping in at the bottom of
+  the frame; its duration is estimated from the text and the tone's speaking speed (`0.2 + length / chars-per-second`,
+  from 11.5 for `biasa` up to 32 for `usil`; capped by the next line and the film end) so the script JSON never stores
+  timing that the re-render would not update, and the bubble gives way cleanly before the next speaker.
 - **Audio in the picture.** `FilmProps.audio` carries the WAV path under `public/`; `StudioFilm` renders
   `<Audio src={staticFile(props.audio)} />` next to the scene, so Remotion muxes it into the MP4 (h264 + aac) and the
   dashboard Player plays it too. The dev API's `/api/film` runs the score script on save (so the preview has sound) and

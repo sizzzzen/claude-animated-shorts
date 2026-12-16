@@ -64,7 +64,7 @@ npm run render:kampung # out/bridge/kampung_full.mp4 (1080x1920, 450 f)
 ```
 
 Studio Kampung (dashboard `npm run dev` → *Karakter / Lokasi / Naskah*) renders scored films with auto-captioned
-comedy dialogue:
+comedy dialogue and a distinct voice/timbre per character (Bu Dwi, Bu Susi and Joko each get their own actor chain):
 
 ```bash
 pip install edge-tts      # optional: Indonesian TTS voices, cached under public/library/audio/voice/
