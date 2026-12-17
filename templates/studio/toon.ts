@@ -538,8 +538,8 @@ const hatBehind = (p: Pen, o: Outfit, H: Blob, cx: number, hc: number, light: nu
 
 // ---------------- bodies ----------------
 export type Arms = [P2[], P2[]];
-/** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck) */
-export type Prop = null | "icecream" | "shako" | "spool" | "ayam" | ["hammer", number];
+/** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck); the phone shows its airplane-mode badge */
+export type Prop = null | "icecream" | "shako" | "spool" | "ayam" | "phone" | ["hammer", number];
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
   adult: { a: 118, torso: 1.1, legs: 1.4, tw: 0.8 },
@@ -553,8 +553,9 @@ export type FrontOpts = {
   /** two-arm gestures the script can ask for: shock = hands up, guard = hands in front of the chest,
    *  clasp = hands together at the waist, reach = both hands out in front, sweep = one arm across the tabletop,
    *  scold = left hand on the hip + right arm up and pointing at the culprit,
-   *  offer = right hand hoisting a piece of goods up beside the head + left hand open toward the customer */
-  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold" | "offer";
+   *  offer = right hand hoisting a piece of goods up beside the head + left hand open toward the customer,
+   *  signal = right arm thrust up high holding the phone to the sky, record = right hand holding the phone by the chin */
+  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold" | "offer" | "signal" | "record";
   /** 0..1 extension for `sweep`: 0 = arm at the side, 1 = hand on the goods */
   reach?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
@@ -564,6 +565,28 @@ export type FrontOpts = {
 const footStroke = (p: Pen, a: P2, b: P2, w: number, col: string) => {
   if (col !== INK) p.stroke([a, b], w + 3, INK);
   p.stroke([a, b], w, col);
+};
+
+/** a chunky smartphone held in the fist: dark case, sky-blue screen, and the airplane-mode badge (blue disc, white
+ *  plane, toggle switched on) lit on it from the very first frame. Local phone units are multiples of `u`. */
+const drawPhone = (p: Pen, hx: number, hy: number, u: number, ang: number) => {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const Q = (x: number, y: number): P2 => [hx + (x * c - y * s) * u, hy + (x * s + y * c) * u];
+  const M = (pts: P2[]) => pts.map(([x, y]) => Q(x, y));
+  p.poly(M(rrect(-16, -29, 16, 29, 6)), "#2b2533", 2.6 * u);
+  p.poly(M(rrect(-12.5, -25, 12.5, 25, 3.5)), "#a9dcff", 1.0 * u);
+  p.band(M([[-4.5, -23.2], [4.5, -23.2]]), "#2b2533", 2.2 * u, 0);
+  const [bx, by] = Q(0, -6);
+  p.ell(bx, by, 9.5 * u, 9.5 * u, "#2f7de1", 1.6 * u);
+  const pa = ang + rad(40);
+  const PQ = (x: number, y: number): P2 => [bx + (x * Math.cos(pa) - y * Math.sin(pa)) * u, by + (x * Math.sin(pa) + y * Math.cos(pa)) * u];
+  const PM = (pts: P2[]) => pts.map(([x, y]) => PQ(x, y));
+  p.poly(PM(rrect(-1.3, -7, 1.3, 7, 1.3)), "#ffffff", 0);
+  p.poly(PM([[-1.1, -0.4], [-7.4, 2.8], [-7.4, 4.4], [-1.1, 2.6], [1.1, 2.6], [7.4, 4.4], [7.4, 2.8], [1.1, -0.4]]), "#ffffff", 0);
+  p.poly(PM([[-1.0, 4.6], [-3.7, 6.5], [-3.7, 7.5], [0, 6.4], [3.7, 7.5], [3.7, 6.5], [1.0, 4.6]]), "#ffffff", 0);
+  p.poly(M(rrect(-9, 10.5, 9, 18, 3.7)), "#2f7de1", 1.4 * u);
+  const [kx, ky] = Q(4.8, 14.25);
+  p.ell(kx, ky, 2.7 * u, 2.7 * u, "#ffffff", 0);
 };
 
 export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
@@ -679,6 +702,18 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     arms.push({ pts: [S, [tcx + 1.3 * T.a + 12 * u, S[1] - 0.14 * HH + bob], [tcx + 1.52 * T.a + 24 * u, chin - 0.6 * HH + bob]], front: false });
     const L = sh(-1);
     arms.push({ pts: [L, [tcx - 1.1 * T.a - 8 * u, L[1] + 0.38 * HH], [tcx - 1.66 * T.a - 20 * u, L[1] + 0.24 * HH]], front: true });
+  } else if (pose === "signal") {
+    // the phone hoisted high above the head to catch a bar: the raised forearm waves it around a little (wave)
+    const wv = wave ?? 0;
+    arms.push({ pts: hang(-1, 0), front: false });
+    const S = sh(1);
+    arms.push({ pts: [S, [tcx + 1.12 * T.a + 12 * u + 3 * u * wv, S[1] - 0.38 * HH], [tcx + 0.96 * T.a + 10 * u + 9 * u * wv, S[1] - 1.16 * HH + 5 * u * wv]], front: true });
+  } else if (pose === "record") {
+    // the voice note: the phone held up by the chin, the hand bobbing with every word (wave)
+    const wv = wave ?? 0;
+    arms.push({ pts: hang(-1, 0), front: false });
+    const S = sh(1);
+    arms.push({ pts: [S, [tcx + 1.06 * T.a + 8 * u, S[1] + 0.48 * HH], [tcx + 0.62 * T.a + 3 * u * wv, chin + 0.42 * HH + 3 * u * wv]], front: true });
   }
   else {
     arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
@@ -699,7 +734,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       const E = lerp2([tcx + 1.1 * T.a + 10 * u, S[1] - 0.15 * HH], [tcx + 1.2 * T.a + 10 * u, S[1] + 0.3 * HH], k);
       const Hd = lerp2([tcx + 1.15 * T.a + 14 * u, S[1] - 0.55 * HH], [tcx + 1.45 * T.a + 22 * u, S[1] + 0.35 * HH], k);
       arms.push({ pts: [S, E, Hd], front: true });
-    } else arms.push({ pts: hang(1, sw), front: false });
+    } else arms.push({ pts: hang(1, sw), front: prop === "phone" });   // the phone rides in the hanging right hand, over the body
   }
   const drawArm = (a: Arm) => { p.stroke(curve(a.pts[0], a.pts[1], a.pts[2]), 5.2 * u, armCol); p.dot(a.pts[2][0], a.pts[2][1], 5.5 * u); };
   // behind the body: rifle, sword, arms
@@ -776,6 +811,10 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       for (let k = -2; k <= 2; k++) p.band([[hx - 8.6 * u, hy - k * 3.3 * u], [hx + 8.6 * u, hy - k * 3.3 * u]], "rgba(150,118,78,0.6)", 0.9 * u, 0);
       p.dot(hx, hy, 3.6 * u, "#2a1e22");
       p.band([[hx - 13 * u, hy - 4 * u], [hx - 17 * u, hy + 5 * u]], "#8a5a34", 3.2 * u, 1.2 * u, "round");
+    } else if (prop === "phone" && a === arms[1]) {
+      // one phone, in the right hand (pose signal/record raise it; every other pose lets it hang at her side)
+      drawPhone(p, hx, hy + 3 * u, u, pose === "signal" ? rad(-14 + 6 * (wave ?? 0)) : rad(8));
+      p.dot(hx, hy, 5.5 * u);
     } else if (Array.isArray(prop)) {
       const ang = rad(-70 + 105 * clamp(prop[1], 0, 1));
       const Rh = (pts: P2[]) => rotPts(pts, ang, hx, hy);

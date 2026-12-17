@@ -240,6 +240,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
         ...(c.to ? { to: [Number(c.to[0]) || 0, Number(c.to[1]) || 0] as [number, number] } : {}),
         ...(typeof c.enter === "number" && Number.isFinite(c.enter) ? { enter: c.enter } : {}),
         ...(typeof c.leave === "number" && Number.isFinite(c.leave) ? { leave: c.leave } : {}),
+        ...(c.prop ? { prop: c.prop } : {}),
       })),
       ...(s.fx?.length ? { fx: s.fx.map((f) => ({ kind: f.kind, at: Number(f.at) || 0, side: f.side ?? 1 })) } : {}),
       ...(s.note?.trim() ? { note: s.note.trim() } : {}),

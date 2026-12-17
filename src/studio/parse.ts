@@ -355,6 +355,8 @@ export const ACT_WORDS: [RegExp, Action][] = [
   [/\b(berlari|lari|berkejar)\b/, "berlari"],
   [/\b(berjalan|jalan|melangkah|menghampiri|mendekat|datang)\b/, "berjalan"],
   [/\b(berdiri|menunggu|berhenti|diam)\b/, "berdiri"],
+  [/\b(cari sinyal|mencari sinyal|sinyal|angkat hp|angkat ponsel|mengangkat hp|jaringan)\b/, "sinyal"],
+  [/\b(rekam voice note|voice note|vn|kirim pesan|merekam pesan|pesan suara)\b/, "pesan"],
 ];
 
 /** the three story beats a prompt can describe: arrival, mischief, anger. Simple portraits stay in beat 0. */
@@ -454,6 +456,8 @@ const autoDialog = (
     malu: ["Ehm... permisi."],
     menawarkan: ["Mari mampir, Bu!"],
     berdiri: ["Halo, semua!"],
+    sinyal: ["Sinyal... sinyal...", "Dapat! Empat batang!"],
+    pesan: ["Bu Dwi, ini Susi! Aku izin telat arisan!", "Tinggal kirim... terkirim!"],
   };
   const a0 = actsOf(cast[0])[0];
   const l0 = BANK[a0] ?? BANK.berdiri!;

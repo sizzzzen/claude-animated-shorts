@@ -232,6 +232,29 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   just before the crane lifts at 12.0 s — so the final crane frame is the whole tableau: seller beaming with the
   chicken, mother and child gasping. A bare reaction clause ("bu susi kaget") after the mischief/anger clause is read as
   the third-shot reaction rather than the arrival, so those lines also land in shot 3.
+- **Storyboard scenes (multi-location films).** A script with `scenes` replaces the three equal shots with an
+  ordered list of `SceneSpec`s (`locationId`, `seconds`, `camera`, optional `focusObject` / `focusCharacterId`,
+  own `cast`, optional `fx`, `note`): one scene = one shot on its own set with its own blocking, and the
+  top-level `cast` stays the film-wide union for props and dialogue. `shots` locks the per-scene frame counts
+  (written when a storyboard is saved) so the score can land cues on the picture; `freezeAt` holds the last
+  frame as a still while captions and audio run on. `bima-telat-sekolah` uses this for its bedroom → lane →
+  school sprint; `bu-susi-sinyal-hilang` (9 scenes, 60 s, kamar → gang → sawah) adds the phone quest. Scene
+  cast entries can carry `enter` / `leave` (seconds into the scene), `to` (walk/run target, which turns `sinyal`
+  into a marching sprint) and `prop: "phone"`: a dark-cased phone with a sky-blue screen and an always-on
+  airplane-mode badge that the raised arm (`sinyal`: hand up, waving at the sky) or the hanging arm (`pesan`,
+  `panik`, `tertunduk` with prop) draws over the body. `fx` `ciprat` throws a water splash at `at` seconds on
+  that side, and a soaked phone-quest character keeps the phone raised while dripping (`wet` pained face).
+  Dialog tones drive the face during the phone poses: a `kaget` line flips the runner to a shocked face and
+  `takut` to a nervous one while the pose and prop stay, so the reveal lands on the speaker's face (Bu Susi's
+  "Terus voice note-ku...?!" at 53.3 s) — other actions and every pre-storyboard script are unchanged.
+- **Quest score.** `studio_score.py` detects a phone-quest script (`is_quest`: any `sinyal` / `pesan` action in
+  the cast) and hands it to `quest_score` instead of the stall/panic cues: bedroom pad plucks, a clock tick
+  that doubles its tempo before the jolt, timpani heartbeat, scrape-and-run scramble; a heroic sprint groove
+  with gallop footsteps, horn + fife theme, glock stabs and whoops; a soaking splash; a fanfare arrival; a
+  music-box recording lullaby that resolves on the "terkirim" line (+1.35 s) with a ka-ching; sneaky pizzicato
+  for the kid's entrance; then at `twist.at` a ka-ching, a six-beat jingle, a sad-trombone *wah wah wah waaah*,
+  a cheeky tag under the last line and the final button at `freezeAt`. The stall film, the panic (BIMA) cues and
+  every other script keep their existing path byte-for-byte.
 - **The dashboard** (`npm run dev`): *Karakter* (prompt → spec → edit → save; **+ Karakter baru** / **Duplikat** for
   creating characters from scratch with inline validation, **Buat dengan AI** for a DeepSeek draft, visual attributes
   including kacamata / jenggot-brewok / celemek / topi caping / celana pendek, and a **Suara karakter** panel with
@@ -295,7 +318,12 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   (`jual` upbeat salesy, `kesal` scolding, `usil` mischievous, `takut` nervous, `kaget` shocked; `biasa` leaves the
   base style alone). Each line is cached by hash of model+voice+style+text as `g-<hash>.wav` under
   `public/library/audio/voice/` (git-ignored). Calls are paced `GEMINI_TTS_MIN_GAP` seconds apart (default 21 s,
-  ~3 RPM), and a daily-quota 429 stops the batch at once while already-cached lines stay reusable. Silences longer
+  ~3 RPM), and a daily-quota 429 stops the batch at once while already-cached lines stay reusable. The free tier
+  caps each TTS model at 10 requests per day: `GEMINI_TTS_FALLBACK_MODEL` (e.g. `gemini-3.8-flash-tts`) names a
+  second Gemini model with its own quota and cache files — once the primary model's quota is spent, the remaining
+  uncached lines are synthesized with the fallback model, and later runs reuse whichever cache file exists
+  (`bu-susi-sinyal-hilang`: the 10 lines up to 33.8 s on the pinned lite model, the last 8 lines from the recording
+  scene to the freeze on `gemini-3.8-flash-tts`). Silences longer
   than the style's `max_pause` (0.30 s; `GEMINI_TTS_MAX_PAUSE` overrides) inside a line are tightened, and an optional
   per-line `tempo` (default 1.0) applies ffmpeg `atempo` at decode time — pitch
   and timbre stay, only the pacing changes. `STUDIO_TTS=auto` (default) picks Gemini when the key is present; no key or
@@ -312,7 +340,10 @@ dashboard writes, so a character keeps its exact face and outfit in every film t
   or `"voice": {"provider": "gemini", "gemini": {"voice": "id-id-podcaster-2", "style": "warm, chatty"}}`. Lines are
   trimmed of TTS silence, shaped and panned by cast order (index 0 centre, 1 left, 2 right). The music bed
   sidechain-ducks about 6 dB under each line (attack 40 ms, release 110 ms), the voice bus sits about 6 dB over the
-  ducked bed, and the whole mix is remastered to −15.0 LUFS / −1.2 dBTP. If no provider can synthesize a line (missing
+  ducked bed, and the whole mix is remastered to -15.0 LUFS / -1.2 dBTP. Phone-quest films (`quest_score`) bake a
+  deeper per-line duck plus a speech-band ride into the mastered bed (the fanfare arrival and sprint horn are dense
+  right up to the cuts) and land on -15.0 LUFS after the guard limiter; BIMA and every other script keep the plain
+  path. If no provider can synthesize a line (missing
   key/package or offline on a cache miss), the affected lines are skipped with a warning and the score still renders;
   `--no-voice` (also on `render:studio`) forces that path. After scoring, `studio_score.py` writes each line's measured
   length back to `dialog[].dur` in the script JSON (and clears stale values for lines that were not voiced). In the

@@ -154,11 +154,14 @@ def main():
                 return -120.0
             y = x[j0:j1].copy()
             keep = np.ones(j1 - j0, bool)
+            # another line that reaches into the shoulder is speech, not bed - including a line that started before
+            # this one and is still finishing (tight back-and-forth exchanges overlap at the cut)
             for sa, sb in spans:
-                if sa > a and sa < j1 / sr and sb > j0 / sr:
+                if sa < j1 / sr - 1e-9 and sb > j0 / sr + 1e-9:
                     m0, m1 = max(j0, int(sa * sr)) - j0, min(j1, int(sb * sr)) - j0
-                    keep[m0:m1] = False
-            if keep.sum() < 0.35 * (j1 - j0):
+                    if m1 > m0:
+                        keep[m0:m1] = False
+            if keep.sum() < int(0.05 * sr):
                 return -120.0
             return speech_db(y[keep], sr)
         bed = min(bed_of(i0 - int(0.55 * sr), i0), bed_of(i1, i1 + int(0.55 * sr)))

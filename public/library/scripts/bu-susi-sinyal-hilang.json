@@ -1,0 +1,399 @@
+{
+  "id": "bu-susi-sinyal-hilang",
+  "title": "BU SUSI — SINYAL HILANG!",
+  "prompt": "Cerita 9 adegan, total 60 detik. Di kamar Bu Susi mengangkat HP mencari sinyal, hanya satu batang (5 detik). Zoom ke jam dinding menunjukkan 06:55 (3 detik). Bu Susi panik, voice note arisan belum terkirim (4,6 detik). Di gang komplek Bu Susi berlari sambil mengangkat HP tinggi-tinggi dikejar kamera dari depan (9 detik). Kena cipratan air, HP tetap diangkat (5,6 detik). Tiba di sawah, sinyal penuh empat batang (6,6 detik). Bu Susi merekam voice note dan mengirimnya dengan haru (9,6 detik). Joko datang menunjuk, ternyata HP-nya dari tadi mode pesawat (11,6 detik). Bu Susi tertunduk malu, frame beku (5 detik).",
+  "locationId": "kamar-bima",
+  "cast": [
+    {
+      "characterId": "bu-susi",
+      "action": "sinyal",
+      "actions": [
+        "sinyal",
+        "sinyal",
+        "panik",
+        "sinyal",
+        "sinyal",
+        "sinyal",
+        "pesan",
+        "pesan",
+        "tertunduk"
+      ],
+      "at": [
+        0.15,
+        0.5
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "joko",
+      "action": "berdiri",
+      "actions": [
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "menunjuk",
+        "tertawa"
+      ],
+      "at": [
+        -0.5,
+        1.6
+      ],
+      "facing": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "adegan-1",
+      "title": "Kamar — cari sinyal",
+      "locationId": "kamar-bima",
+      "seconds": 5,
+      "camera": "auto",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "sinyal",
+          "at": [
+            0.15,
+            0.5
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Bu Susi berdiri di kamar, mengangkat HP tinggi-tinggi mencari sinyal. Layar HP menampilkan ikon pesawat (mode pesawat menyala dari awal)."
+    },
+    {
+      "id": "adegan-2",
+      "title": "Jam dinding 06:55",
+      "locationId": "kamar-bima",
+      "seconds": 3,
+      "camera": "zoom",
+      "focusObject": "jam",
+      "cast": [],
+      "note": "Tanpa pemain: kamera mendorong ke jam dinding di dinding belakang, jarum 06:55."
+    },
+    {
+      "id": "adegan-3",
+      "title": "Panik! Voice note belum terkirim",
+      "locationId": "kamar-bima",
+      "seconds": 4.6,
+      "camera": "auto",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "panik",
+          "at": [
+            0.25,
+            0.35
+          ],
+          "facing": 1,
+          "prop": "phone"
+        }
+      ],
+      "note": "Bu Susi panik di samping kasur, HP masih di tangan kanan; dia memutuskan lari cari sinyal."
+    },
+    {
+      "id": "adegan-4",
+      "title": "Gang komplek — lari cari sinyal",
+      "locationId": "gang-komplek",
+      "seconds": 9,
+      "camera": "depan",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "sinyal",
+          "at": [
+            0,
+            0.4
+          ],
+          "to": [
+            0.05,
+            6.6
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Kamera di depan Bu Susi: dia berlari ke arah kamera sambil mengangkat HP tinggi-tinggi, gang komplek melesat di belakangnya."
+    },
+    {
+      "id": "adegan-5",
+      "title": "Kena cipratan air!",
+      "locationId": "gang-komplek",
+      "seconds": 5.6,
+      "camera": "dekat",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "sinyal",
+          "at": [
+            0.15,
+            1.2
+          ],
+          "facing": 1
+        }
+      ],
+      "fx": [
+        {
+          "kind": "ciprat",
+          "at": 0.6,
+          "side": 1
+        }
+      ],
+      "note": "Cipratan air mengenai Bu Susi pada detik 0,6 adegan; dia basah kuyup tapi HP tetap diangkat tinggi."
+    },
+    {
+      "id": "adegan-6",
+      "title": "Sawah — empat batang!",
+      "locationId": "sawah-senja",
+      "seconds": 6.6,
+      "camera": "auto",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "sinyal",
+          "at": [
+            0,
+            1.3
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Sampai di sawah saat matahari terbit: HP diangkat tinggi, sinyal penuh empat batang. Warung dan gunung di belakang."
+    },
+    {
+      "id": "adegan-7",
+      "title": "Rekam voice note",
+      "locationId": "sawah-senja",
+      "seconds": 9.6,
+      "camera": "dekat",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "pesan",
+          "at": [
+            0.15,
+            1.2
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Close-up: Bu Susi merekam voice note untuk Bu Dwi dengan HP di dekat dagu, lalu mengirimnya dengan haru."
+    },
+    {
+      "id": "adegan-8",
+      "title": "Joko datang — twist mode pesawat",
+      "locationId": "sawah-senja",
+      "seconds": 11.6,
+      "camera": "sedang",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "pesan",
+          "at": [
+            0.45,
+            1.0
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "joko",
+          "action": "menunjuk",
+          "at": [
+            -0.5,
+            1.6
+          ],
+          "facing": 1,
+          "enter": 0.7
+        }
+      ],
+      "note": "Dua-shot di sawah: Joko muncul dan menunjuk HP Bu Susi. Twist 50,0 dtk: Joko tertawa, HP-nya ternyata dari tadi mode pesawat."
+    },
+    {
+      "id": "adegan-9",
+      "title": "Bu Susi tertunduk — freeze",
+      "locationId": "sawah-senja",
+      "seconds": 5,
+      "camera": "dekat",
+      "focusCharacterId": "bu-susi",
+      "cast": [
+        {
+          "characterId": "bu-susi",
+          "action": "tertunduk",
+          "at": [
+            0.45,
+            1.0
+          ],
+          "facing": 1,
+          "prop": "phone"
+        },
+        {
+          "characterId": "joko",
+          "action": "tertawa",
+          "at": [
+            -0.5,
+            1.6
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Close-up Bu Susi menunduk malu, HP masih di tangan dengan ikon pesawat menyala; frame membeku di 59,2 dtk."
+    }
+  ],
+  "twist": {
+    "characterId": "joko",
+    "action": "tertawa",
+    "at": 50.0
+  },
+  "freezeAt": 59.2,
+  "seconds": 60,
+  "shots": [
+    150,
+    90,
+    138,
+    270,
+    168,
+    198,
+    288,
+    348,
+    150
+  ],
+  "createdAt": "2026-12-17T06:00:00.000Z",
+  "dialog": [
+    {
+      "characterId": "bu-susi",
+      "at": 0.9,
+      "text": "Sinyal... sinyal... satu batang doang?!",
+      "tone": "takut",
+      "dur": 2.32
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 5.4,
+      "text": "Jam tujuh kurang lima?! Arisan jam tujuh!",
+      "tone": "kaget",
+      "dur": 3.12
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 8.35,
+      "text": "Voice note-nya belum terkirim!",
+      "tone": "takut",
+      "dur": 1.61
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 10.55,
+      "text": "Aku harus cari sinyal!",
+      "tone": "takut",
+      "dur": 1.22
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 14.2,
+      "text": "Satu batang... dua batang... ayo dong!",
+      "tone": "takut",
+      "dur": 4.49
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 18,
+      "text": "Dikit lagi... jangan putus...!",
+      "tone": "takut",
+      "dur": 2.62
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 22.7,
+      "text": "Aduh! Basah semua! HP-ku aman, kan?!",
+      "tone": "takut",
+      "dur": 2.83
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 25.5,
+      "text": "Eh... kok sinyalnya... penuh?!",
+      "tone": "kaget",
+      "dur": 2.3
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 27.9,
+      "text": "Empat batang! Sinyal penuh!",
+      "tone": "kaget",
+      "dur": 2.55
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 30.5,
+      "text": "Alhamdulillah... akhirnya!",
+      "tone": "biasa",
+      "dur": 2.77
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 34.6,
+      "text": "Bu Dwi, ini Susi! Aku bawa kue arisan, tunggu aku dulu!",
+      "tone": "takut",
+      "dur": 4.49
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 38.6,
+      "text": "Tinggal kirim... terkirim! Yes!",
+      "tone": "jual",
+      "dur": 2.71
+    },
+    {
+      "characterId": "joko",
+      "at": 44.4,
+      "text": "Bu Susi! Ngapain angkat HP di sawah?",
+      "tone": "usil",
+      "dur": 2.39
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 47.1,
+      "text": "Cari sinyal, Nak! Arisan jam tujuh!",
+      "tone": "biasa",
+      "dur": 2.75
+    },
+    {
+      "characterId": "joko",
+      "at": 50.3,
+      "text": "Bu, HP-nya dari tadi mode pesawat.",
+      "tone": "usil",
+      "dur": 2.75
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 53.3,
+      "text": "Terus voice note-ku...?!",
+      "tone": "kaget",
+      "dur": 1.58
+    },
+    {
+      "characterId": "bu-susi",
+      "at": 55.4,
+      "text": "Penerbangan... AKTIF?!",
+      "tone": "takut",
+      "dur": 2.19
+    },
+    {
+      "characterId": "joko",
+      "at": 57.65,
+      "text": "Hihihi... arisan, Bu!",
+      "tone": "usil",
+      "dur": 2.0
+    }
+  ]
+}

@@ -319,6 +319,13 @@ def gemini_model():
     return (os.environ.get("GEMINI_TTS_MODEL") or style_value("gemini_model", "") or "gemini-3.8-flash-tts").strip()
 
 
+def gemini_fallback_model():
+    """optional second Gemini model for the lines the primary model's daily free-tier quota cannot cover
+    (GEMINI_TTS_FALLBACK_MODEL, e.g. gemini-3.8-flash-tts when the pinned lite model is capped at 10 requests/day).
+    It has its own quota and its own cache files; unset = the old behaviour (quota hit skips the remaining lines)."""
+    return (os.environ.get("GEMINI_TTS_FALLBACK_MODEL") or "").strip()
+
+
 def gemini_style(prof, tone="biasa"):
     """Gemini acting direction: the actor's short base style plus the line's tone (always English, per Gemini docs)."""
     base = str(prof["gemini"].get("style") or "").strip().strip(",")
@@ -676,12 +683,18 @@ def prepare_dialog(script, no_voice=False, cast_override=None):
             model = gem.get("model") or gemini_model()
             style = gemini_style(prof, tone)
             path = gemini_cache_path(model, gem["voice"], style, text)
+            ck = {"text": text, "path": path, "gap": 0.0, "level": 1.0}
             if not os.path.exists(path):
-                gem_jobs.append({"text": text, "voice": gem["voice"], "style": style, "model": model, "path": path})
+                fb = gemini_fallback_model()
+                fpath = gemini_cache_path(fb, gem["voice"], style, text) if fb else ""
+                if fpath and os.path.exists(fpath):
+                    ck["path"] = fpath   # already synthesized by the fallback model: reuse its cache file
+                else:
+                    gem_jobs.append({"text": text, "voice": gem["voice"], "style": style, "model": model,
+                                     "path": path, "ck": ck})
             metas.append({"order": order, "src": src, "characterId": cid, "at": float(l.get("at", 0.0)), "text": text,
                           "tone": tone, "voice": gem["voice"], "rate": "", "pitch": "", "model": model,
-                          "style": style, "tempo": tempo, "profile": prof, "pi": pi,
-                          "chunks": [{"text": text, "path": path, "gap": 0.0, "level": 1.0}]})
+                          "style": style, "tempo": tempo, "profile": prof, "pi": pi, "chunks": [ck]})
             continue
         chunks = []
         for c in performance_chunks(text, prof, tone):
@@ -697,6 +710,7 @@ def prepare_dialog(script, no_voice=False, cast_override=None):
                       "pitch": f"{prof['pitch']:+d}Hz", "model": "", "style": "", "tempo": tempo, "profile": prof,
                       "chunks": chunks, "pi": pi})
     gem_err = ""
+    quota_hit = False
     for j in gem_jobs:
         try:
             wav = gemini_tts(j["text"], j["voice"], j["style"], j["model"])
@@ -706,10 +720,41 @@ def prepare_dialog(script, no_voice=False, cast_override=None):
             print(f"  tts    {j['voice']:<22s} {j['style'][:46]:<46s} {j['text']}")
         except GeminiQuota as e:
             gem_err = f"kuota Gemini TTS habis ({e})"
+            quota_hit = True
             break
         except Exception as e:
             gem_err = f"Gemini TTS gagal ({e})"
             print(f"  ! gemini tts gagal ({j['text'][:28]}...): {e}")
+    fb = gemini_fallback_model()
+    if quota_hit and fb:
+        # the primary model's daily quota is spent: the remaining uncached lines move to the fallback model
+        # (its own quota and its own cache files; lines already cached under it are reused as they are)
+        fb_err, n_fb = "", 0
+        for j in gem_jobs:
+            if os.path.exists(j["path"]):
+                continue
+            fpath = gemini_cache_path(fb, j["voice"], j["style"], j["text"])
+            if not os.path.exists(fpath):
+                try:
+                    wav = gemini_tts(j["text"], j["voice"], j["style"], fb)
+                    with open(fpath + ".part", "wb") as f:
+                        f.write(wav)
+                    os.replace(fpath + ".part", fpath)
+                    print(f"  tts    {j['voice']:<22s} {j['style'][:46]:<46s} {j['text']}  [{fb}]")
+                except GeminiQuota as e:
+                    fb_err = f"kuota Gemini TTS habis ({e})"
+                    break
+                except Exception as e:
+                    fb_err = f"Gemini TTS gagal ({e})"
+                    print(f"  ! gemini tts gagal ({j['text'][:28]}...): {e}")
+            j["path"] = fpath
+            if "ck" in j:
+                j["ck"]["path"] = fpath   # the decoder reads the chunk path: point it at the fallback cache file
+            n_fb += 1
+        if n_fb:
+            print(f"  tts    {n_fb} baris memakai model cadangan {fb}")
+        if fb_err:
+            gem_err = f"{gem_err}; cadangan {fb}: {fb_err}"
     left = sum(1 for j in gem_jobs if not os.path.exists(j["path"]))
     if left:
         res["warn"] = f"{gem_err}; {left} baris belum ter-cache dilewati"
@@ -866,6 +911,60 @@ def scene_cues(script, sec, n, ends):
     return cues
 
 
+PHONE_ACTS = ("sinyal", "pesan")
+
+
+def quest_cues(script, sec, ends):
+    """the beats of a signal-quest storyboard (a film whose cast plays `sinyal`/`pesan`): where the sprint starts
+    (a `berlari`/`finish` scene, or a `sinyal` scene that glides to a `to`), the first later scene in another set
+    where the run ends (the bars are found), the bucket splash along the way, and the `panik` beat that jolts the
+    opening. Used only for quest films; the BIMA cues above are untouched."""
+    scenes = script.get("scenes")
+    cues = {"run0": None, "run_loc": None, "end_run": None, "splash": None, "jolt": None}
+    if not isinstance(scenes, list) or not scenes:
+        return cues
+    spans = spans_of(ends)[: len(scenes)]
+    for si, sc in enumerate(scenes[: len(spans)]):
+        a0, _ = spans[si]
+        loc = sc.get("locationId")
+        for c in sc.get("cast") or []:
+            act = c.get("action")
+            if cues["run0"] is None and (act in ("berlari", "finish") or (act in PHONE_ACTS and c.get("to"))):
+                cues["run0"] = a0 + 0.12
+                cues["run_loc"] = loc
+            if act == "panik" and cues["jolt"] is None and cues["run0"] is None:
+                cues["jolt"] = a0
+        for ev in sc.get("fx") or []:
+            if ev.get("kind") == "ciprat" and cues["splash"] is None:
+                cues["splash"] = a0 + float(ev.get("at") or 0.0)
+    if cues["run0"] is not None:
+        for si, sc in enumerate(scenes[: len(spans)]):
+            a0, _ = spans[si]
+            if a0 > cues["run0"] + 0.2 and sc.get("locationId") != cues["run_loc"]:
+                cues["end_run"] = a0
+                break
+        if cues["end_run"] is None:
+            cues["end_run"] = min(sec - 0.9, cues["run0"] + 8.0)
+    return cues
+
+
+def is_quest(script):
+    """a signal-quest film: its cast carries the phone around the sets (the `sinyal`/`pesan` actions in the scenes or
+    in the top-level cast). Scored by quest_score; every other film, BIMA included, keeps its old path."""
+    if not isinstance(script, dict):
+        return False
+    for c in script.get("cast") or []:
+        if isinstance(c, dict) and (c.get("action") in PHONE_ACTS or any(a in PHONE_ACTS for a in (c.get("actions") or []))):
+            return True
+    for sc in script.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        for c in sc.get("cast") or []:
+            if isinstance(c, dict) and c.get("action") in PHONE_ACTS:
+                return True
+    return False
+
+
 def panic_moments(script, sec, n, ends=None):
     """the beats of a panic film, found from the actions the cast plays in each shot (with the timeline's real shot
     boundaries when given, so uneven shots still land on the right beat):
@@ -922,7 +1021,9 @@ def score(script, no_voice=False):
     ends = shot_ends(script, sec, n)
     pm = panic_moments(script, sec, n, ends)
     cues = scene_cues(script, sec, n, ends)
-    panic = pm["mode"] == "panic"
+    quest = is_quest(script)
+    q_cues = quest_cues(script, sec, ends) if quest else None
+    panic = pm["mode"] == "panic" and not quest
     R = rng(20260 + int(sec))
     cast = script.get("cast", [])
     acts = [[acts_of(c, si) for c in cast] for si in range(n)]
@@ -1241,6 +1342,314 @@ def score(script, no_voice=False):
             add("foley", S.stroll_step(R, scuff=0.9), 0.6, -0.2, 0.4)
 
 
+    def quest_score(sec, n, shot, add, pah, groove, cheer, button, R, acts, cast, walkers,
+                    cues=None, twistAt=None, buttonAt=None, ends=None):
+        """the signal-quest film: a hushed bedroom hunt under the ticking clock, the panic jolt, the epic sprint for
+        one bar of signal (gallop foley, marching oom-pah, heroic horn), the sunrise fanfare at the paddy field, the
+        gentle voice note, the trickster's sneaky arrival, the airplane-mode twist jingle, the deflating trombone and
+        the held chord on the frozen frame. Every beat is anchored on the storyboard's own scene boundaries."""
+        cues = cues or {}
+        run0 = cues.get("run0")
+        if run0 is None:
+            run0 = min(sec - 8.0, 12.6)
+        end_run = cues.get("end_run")
+        if end_run is None or end_run <= run0 + 0.5:
+            end_run = min(sec - 6.0, run0 + 14.5)
+        splash_at = cues.get("splash")
+        jolt = cues.get("jolt")
+        if jolt is None or jolt >= run0 - 0.4:
+            jolt = max(0.6, run0 - 4.6)
+        if twistAt is None:
+            twistAt = min(sec - 9.0, end_run + 22.8)
+        if buttonAt is None:
+            buttonAt = sec - 0.8
+        scenes = script.get("scenes") or []
+        spans = spans_of(ends)[: len(scenes)] if ends else []
+        # the recording scene (the first `pesan` scene after the run ends) and the reveal scene holding the twist
+        rec0 = None
+        for si, sc in enumerate(scenes):
+            if si < len(spans) and spans[si][0] > end_run + 0.3 and isinstance(sc, dict) and any(
+                    isinstance(c, dict) and c.get("action") == "pesan" for c in (sc.get("cast") or [])):
+                rec0 = spans[si][0]
+                break
+        if rec0 is None:
+            rec0 = end_run + 6.0
+        reveal0 = None
+        for si, sc in enumerate(scenes):
+            if si < len(spans) and spans[si][0] <= twistAt < spans[si][1]:
+                reveal0 = spans[si][0]
+                break
+        if reveal0 is None:
+            reveal0 = max(rec0 + 3.0, twistAt - 6.6)
+
+        # ---- A) the bedroom hunt: a curious pizzicato and a sparse glock call under the clock tick; over the clock
+        #         close-up the ticks quicken, a heartbeat comes in and a snare roll leads into the jolt ----
+        for t0, dur, notes in ((0.0, min(4.8, max(0.8, jolt - 0.3)), [45, 52, 60, 64]),
+                               (4.8, max(0.8, jolt - 4.8), [41, 53, 57, 60])):
+            if dur > 0.4 and t0 < jolt - 0.4:
+                add("pah", I.pad([F(m) for m in notes], dur, 0.36, R, att=0.5, rel=0.5, warm=760.0), t0, 0.0, 1.0)
+        ts, k = 0.1, 0
+        while ts < jolt - 0.06:
+            fast = 1.0 - 0.5 * max(0.0, min(1.0, (ts - (jolt - 2.7)) / 2.7))   # interval 0.5 -> 0.25 s
+            add("foley", bell(2900.0 if k % 2 == 0 else 2200.0, R, 0.1, 0.06), ts, -0.2, 0.17)
+            ts += 0.5 * fast
+            k += 1
+        SEARCH_BASS = [45, 52, 45, 48, 45, 50, 45, 52]
+        ts, k = 0.25, 0
+        while ts < jolt - 0.35:
+            u = (ts - 0.25) / max(0.5, jolt - 0.6)
+            add("pah", I.pluck(F(SEARCH_BASS[k % len(SEARCH_BASS)]), 0.34 + 0.16 * u, R, dur=0.24, bright=0.42),
+                ts, -0.16, 1.0)
+            if k % 2 == 1:
+                add("perc", I.brush(0.12 + 0.08 * u, R, dur=0.06), ts + 0.125, 0.3, 0.7)
+            ts += 0.5
+            k += 1
+        SEARCH_TIP = [(0.55, 76, 0.36), (1.3, 74, 0.32), (2.05, 72, 0.34), (2.8, 69, 0.3), (3.55, 71, 0.34),
+                      (4.3, 74, 0.36), (5.05, 76, 0.4), (5.8, 79, 0.38), (6.55, 77, 0.34), (7.0, 81, 0.36)]
+        for tt, m, vel in SEARCH_TIP:
+            if tt < jolt - 0.4:
+                add("lead", I.vibes(F(m), vel, R, dur=0.9, damp=0.3), tt, 0.22, 0.9)
+                add("lead", I.glock(F(m), 0.5 * vel, R, dur=0.6), tt, 0.1, 0.8)
+        hb0 = max(2.6, jolt - 4.2)
+        ts = hb0
+        while ts < jolt - 0.18:
+            u = (ts - hb0) / max(0.5, jolt - hb0)
+            add("perc", I.timpani(F(31), 0.26 + 0.26 * u, R, dur=0.3), ts, 0.0, 0.85)
+            add("perc", I.timpani(F(31), 0.18 + 0.2 * u, R, dur=0.3), ts + 0.17, 0.0, 0.85)
+            ts += 0.6
+        add("fx", S.whoosh(min(1.1, max(0.5, jolt - 0.1)), R, peak=0.2, f_lo=320, f_hi=2600, width=0.8, tail=0.12, air=0.14),
+            max(0.2, jolt - 1.15), 0.0, 0.5)
+        for tr_, vr in I.snare_roll(max(0.2, jolt - 1.25), jolt - 0.05, 0.2, 0.78, R, rate=24.0):
+            add("perc", I.snare(vr, R, dur=0.12, snappy=0.6), tr_, 0.0, 0.6)
+        add("perc", rev_cym(min(0.8, max(0.4, jolt - 0.2)), R), max(0.1, jolt - 0.8), 0.0, 0.7)
+
+        # ---- B) the jolt (the 06:55 realization) and the frantic scramble until the sprint starts ----
+        add("fx", I.cymbal(0.75, R, dur=1.3, bright=1.2), jolt, 0.0, 0.85)
+        add("fx", I.timpani(F(36), 0.85, R, dur=1.2), jolt, 0.0, 0.9)
+        add("foley", pan(S.whoa(R, base=310.0, dur=0.36), 0.05), jolt + 0.14, 0.0, 0.9)
+        add("foley", S.clink(R, f0=3400.0, dur=0.09, bright=1.2), jolt + 0.06, 0.2, 0.4)   # the phone jumps in her hand
+        sb_t0, sb_t1 = jolt + 0.5, run0 - 0.05
+        SCR = [48, 48, 55, 48, 50, 48, 52, 55]
+        ts, k = sb_t0, 0
+        while ts < sb_t1 - 0.06:
+            u = (ts - sb_t0) / max(0.4, sb_t1 - sb_t0)
+            add("pah", I.pluck(F(SCR[k % len(SCR)]), 0.4 + 0.2 * u, R, dur=0.2, bright=0.5), ts, -0.18, 1.0)
+            if k % 2 == 0:
+                add("perc", I.timpani(F(36 if (k // 2) % 2 == 0 else 31), 0.34 + 0.16 * u, R, dur=0.24), ts, 0.0, 0.85)
+            else:
+                add("perc", I.brush(0.16 + 0.1 * u, R, dur=0.07), ts, 0.28, 0.8)
+            ts += 0.25
+            k += 1
+        for tr_, vr in I.snare_roll(run0 - 0.85, run0 - 0.04, 0.24, 0.8, R, rate=27.0):
+            add("perc", I.snare(vr, R, dur=0.11, snappy=0.65), tr_, 0.0, 0.65)
+        add("perc", rev_cym(0.55, R), run0 - 0.55, 0.0, 0.65)
+
+        # ---- C) the sprint for one bar of signal: gallop, marching oom-pah, heroic horn (a fife doubling every
+        #         second phrase), whoops along the way, the bucket splash in the middle, a roll into the arrival ----
+        add("perc", I.cymbal(0.8, R, dur=1.9, bright=1.25), run0, 0.0, 0.9)
+        add("fx", S.whoosh(0.5, R, peak=0.22, f_lo=280, f_hi=1800, width=0.9, tail=0.2, air=0.16), max(0.0, run0 - 0.06), 0.1, 0.55)
+        groove(run0, end_run, ["C", "F", "C", "G"], 1.0)
+        ts, k = run0 + 0.05, 0
+        while ts < end_run - 0.04:
+            for j, gap in enumerate((0.0, 0.1, 0.19)):
+                if ts + gap > end_run - 0.02:
+                    break
+                add("foley", S.stroll_step(R, scuff=0.8), ts + gap, 0.24 * (-1) ** ((k + j) % 2), 0.6 - 0.06 * j)
+            ts += 0.31
+            k += 1
+        HP = [(0.0, 0.5, 72), (0.5, 0.25, 76), (0.75, 0.25, 79), (1.0, 0.75, 84), (1.75, 0.25, 79),
+              (2.0, 0.5, 81), (2.5, 0.25, 79), (2.75, 0.25, 77), (3.0, 0.5, 76), (3.5, 0.25, 74), (3.75, 0.25, 76),
+              (4.0, 0.5, 79), (4.5, 0.25, 76), (4.75, 0.25, 72), (5.0, 0.75, 74), (5.75, 0.25, 79),
+              (6.0, 0.5, 84), (6.5, 0.25, 83), (6.75, 0.25, 81), (7.0, 0.75, 79)]
+        bar, k = run0, 0
+        while bar < end_run - 0.3:
+            for dt, dur, m in HP:
+                tb = bar + dt
+                if tb >= end_run - 0.16:
+                    break
+                take = max(0.2, min(dur + 0.06, end_run - 0.06 - tb))
+                add("wah", I.brass(F(m), take, 0.56, R, kind="horn", scoop=-20.0), tb, -0.1, 1.0)
+                if k % 2 == 1:
+                    add("lead", I.fife(F(m + 12), take, 0.3, R), tb + 0.01, 0.22, 0.8)
+            bar += 8.0
+            k += 1
+        for j, tb in enumerate((run0 + 1.0, run0 + 5.1, run0 + 9.2)):
+            if tb < end_run - 0.6:
+                add("fx", S.whoa(R, base=250.0 + 40 * j, dur=0.46), tb, -0.45 + 0.45 * j, 0.8)
+        for tb in (run0, run0 + 4.0, run0 + 8.0, run0 + 12.0):
+            if tb < end_run - 0.3:
+                add("lead", I.glock(F(96), 0.34, R, dur=0.9), tb, 0.15, 0.9)
+        if splash_at is not None and run0 + 0.4 < splash_at < end_run - 0.25:
+            add("foley", S.splash_big(R), splash_at, 0.1, 0.95)
+            add("foley", S.water_bed(1.3, R, close=1.0, slosh_rate=2.2), splash_at + 0.05, 0.1, 0.6)
+            add("foley", pan(S.whoa(R, base=330.0, dur=0.4), 0.3), splash_at + 0.05, 0.3, 0.9)
+            for tr_, vr in I.snare_roll(splash_at + 0.02, min(end_run - 0.05, splash_at + 0.55), 0.45, 0.18, R, rate=13.0):
+                add("perc", I.snare(vr, R, dur=0.14, snappy=0.4, tune=0.7), tr_, 0.0, 0.45)
+        for tr_, vr in I.snare_roll(end_run - 0.9, end_run - 0.05, 0.25, 0.82, R, rate=28.0):
+            add("perc", I.snare(vr, R, dur=0.12, snappy=0.7), tr_, 0.0, 0.7)
+        add("perc", rev_cym(0.6, R), end_run - 0.6, 0.0, 0.7)
+
+        # ---- D) the paddy field at sunrise: the four bars are found - a full fanfare (horns in thirds, timpani
+        #         roll, glock cascade, pad bloom), then the band keeps skipping under the relief ----
+        arr = end_run
+        add("perc", I.cymbal(0.86, R, dur=2.2, bright=1.3), arr, 0.0, 0.95)
+        add("fx", I.timpani(F(36), 0.9, R, dur=1.4), arr, 0.0, 0.9)
+        for j, dt in enumerate((0.0, 0.115, 0.23, 0.345, 0.5)):
+            add("perc", I.timpani(F(43), 0.34 + 0.1 * j, R, dur=0.3), arr + dt, 0.05, 0.85)
+        add("pah", I.pad([F(48), F(55), F(64), F(72)], max(0.8, min(rec0 - arr, 5.6)), 0.4, R, att=0.25, rel=0.9, warm=1100.0),
+            arr, 0.0, 1.0)
+        FAN = [(0.0, 0.24, 67, 64), (0.25, 0.24, 67, 64), (0.5, 0.24, 67, 64), (0.75, 0.95, 72, 67),
+               (1.75, 0.24, 76, 72), (2.0, 0.24, 76, 72), (2.25, 0.24, 76, 72), (2.5, 1.2, 79, 76),
+               (3.75, 0.3, 84, 79), (4.05, 0.3, 83, 79)]
+        for dt, dur, m, h2 in FAN:
+            tb = arr + dt
+            if tb >= rec0 - 0.15:
+                break
+            take = max(0.2, min(dur, rec0 - 0.06 - tb))
+            add("wah", I.brass(F(m), take, 0.62, R, kind="horn", scoop=-16.0), tb, -0.1, 1.0)
+            add("wah", I.brass(F(h2), take, 0.4, R, kind="horn", scoop=-16.0), tb, 0.24, 0.8)
+        for j, m in enumerate((76, 79, 84, 88, 91, 96, 91, 96)):
+            add("lead", I.glock(F(m), 0.5 - 0.035 * j, R, dur=1.0), arr + 0.06 + 0.09 * j, -0.25 + 0.07 * j, 1.0)
+        g0 = arr + 0.45
+        if rec0 - g0 > 1.0:
+            groove(g0, rec0, ["C", "F", "C", "G"], 0.9)
+            for dt, dur, m in CHEER:
+                if dt >= rec0 - g0 - 0.12:
+                    break
+                add("lead", I.vibes(F(m), 0.62, R, dur=min(1.2, dur + 0.5), damp=dur + 0.1), g0 + dt, 0.06, 1.0)
+                add("lead", I.glock(F(m), 0.22, R, dur=0.7), g0 + dt, -0.18, 1.0)
+
+        # ---- E) the voice note: a warm pad, a music-box/vibes lullaby, a soft bass; a send whoosh + "ting!" as the
+        #         message goes out ("...terkirim!") ----
+        r0, r1 = rec0, reveal0
+        if r1 - r0 > 1.0:
+            REC_PAD = [(41, [53, 60, 65, 69]), (36, [48, 55, 64, 67]), (43, [55, 62, 67, 71]), (36, [48, 55, 64, 72])]
+            seg = max(1.6, (r1 - r0) / len(REC_PAD))
+            for j, (bass, notes) in enumerate(REC_PAD):
+                tb = r0 + j * seg
+                if tb >= r1 - 0.6:
+                    break
+                add("pah", I.pad([F(m) for m in notes], min(seg + 0.35, r1 - tb), 0.34, R, att=0.3, rel=0.5, warm=1000.0),
+                    tb, 0.0, 1.0)
+                add("pah", I.pluck(F(bass + 12), 0.4, R, dur=0.5, bright=0.3), tb, -0.1, 1.0)
+                if tb + seg * 0.5 < r1 - 0.3:
+                    add("pah", I.pluck(F(bass + 19), 0.28, R, dur=0.4, bright=0.3), tb + seg * 0.5, -0.1, 1.0)
+            REC = [69, 72, 77, 76, 74, 72, 76, 79, 77, 72, 74, 79, 76, 74, 72, 76, 72]
+            ts, k = r0 + 0.25, 0
+            while ts < r1 - 0.2:
+                m = REC[k % len(REC)]
+                add("lead", I.musicbox(F(m + 12), 0.36, R, dur=1.2), ts, 0.16 - 0.1 * (k % 2), 0.9)
+                add("lead", I.vibes(F(m), 0.4, R, dur=1.0, damp=0.4), ts, -0.14, 0.9)
+                if k % 2 == 0:
+                    add("fx", S.clink(R, f0=4200.0, dur=0.07, bright=1.1), ts, 0.3, 0.18)
+                ts += 0.5
+                k += 1
+            sent = None
+            for ln in script.get("dialog") or []:
+                if isinstance(ln, dict) and "terkirim" in str(ln.get("text", "")).lower():
+                    sent = float(ln.get("at", 0.0)) + 1.35
+            if sent is None:
+                sent = r0 + 6.1
+            sent = min(r1 - 0.9, max(r0 + 1.0, sent))
+            add("fx", S.whoosh(0.36, R, peak=0.2, f_lo=500, f_hi=3200, width=0.7, tail=0.14, air=0.2), sent - 0.3, 0.1, 0.5)
+            add("fx", ka_ching(R, 0.75), sent, 0.05, 0.9)
+            for j, m in enumerate((84, 88, 91, 96)):
+                add("lead", I.glock(F(m), 0.5 - 0.04 * j, R, dur=0.9), sent + 0.04 + 0.06 * j, -0.1 + 0.08 * j, 1.0)
+            add("perc", I.triangle(0.36, R, dur=1.0, f=1760.0), sent + 0.03, 0.24, 0.9)
+
+        # ---- F) Joko arrives: the sneaky tiptoe - a creeping pizzicato, a suspicious glock tip-toe, a held minor
+        #         pad, barefoot scuffs on the path, then a snare roll into the twist ----
+        if twistAt - reveal0 > 0.8:
+            add("pah", I.pad([F(45), F(52), F(60), F(64)], max(0.6, min(4.6, twistAt - reveal0 - 0.3)), 0.34, R,
+                             att=0.4, rel=0.4, warm=700.0), reveal0 + 0.1, 0.0, 1.0)
+            tb0, tb1 = reveal0 + 0.2, twistAt - 0.72
+            TIPB = [45, 45, 48, 47, 45, 45, 40, 43]     # A2 A2 C3 B2 A2 A2 E2 G2
+            TIPT = [69, 72, 71, 72, 76, 71, 72, 76]     # A4 C5 B4 C5 E5 B4 C5 E5
+            ts, k = tb0, 0
+            while ts + 0.08 < tb1:
+                u = (ts - tb0) / max(0.3, tb1 - tb0)
+                if k % 2 == 0:
+                    add("pah", I.pluck(F(TIPB[(k // 2) % len(TIPB)]), 0.56 + 0.24 * u, R, dur=0.3, bright=0.45), ts, -0.12, 1.0)
+                else:
+                    add("lead", I.vibes(F(TIPT[((k - 1) // 2) % len(TIPT)]), 0.42 + 0.24 * u, R, dur=0.34, damp=0.1), ts, 0.26, 1.0)
+                    add("perc", I.snare(0.16 + 0.14 * u, R, dur=0.1, snappy=0.55), ts, 0.2, 0.9)
+                ts += 0.25
+                k += 1
+            for j in range(4):
+                st = reveal0 + 0.72 + 0.34 * j
+                if st < twistAt - 1.2:
+                    add("foley", S.stroll_step(R, scuff=0.7), st, -0.35 + 0.16 * j, 0.45)
+            for tr_, vr in I.snare_roll(twistAt - 0.72, twistAt - 0.04, 0.25, 0.74, R, rate=26.0):
+                add("perc", I.snare(vr, R, dur=0.12, snappy=0.7), tr_, 0.0, 0.72)
+            add("perc", rev_cym(0.5, R), twistAt - 0.5, 0.0, 0.68)
+
+        # ---- G) the twist: the airplane-mode jingle (ka-ching + sparkle, six bouncy beats), then the deflating
+        #         trombone for "Terus voice note-ku...?!" and the cheeky pluck tag under Joko's last giggle ----
+        tw = twistAt
+        tw_g = tw + 0.3
+        add("fx", ka_ching(R, 0.8), tw, 0.05, 1.0)
+        for j, m in enumerate((84, 88, 91, 96)):
+            add("lead", I.glock(F(m), 0.5 - 0.04 * j, R, dur=0.9), tw + 0.045 + 0.065 * j, -0.1 + 0.08 * j, 1.0)
+        add("perc", I.triangle(0.4, R, dur=1.0, f=1760.0), tw + 0.02, 0.25, 1.0)
+        add("fx", I.cymbal(0.28, R, dur=0.9, bright=1.7), tw + 0.12, 0.0, 0.5)
+        add("perc", I.timpani(F(48), 0.45, R, dur=0.9), tw, 0.0, 0.7)
+        j_end = min(buttonAt - 2.0, tw + 3.3)
+        jl = max(0.0, j_end - tw_g)
+        JCH = ["C", "C", "F", "C", "F", "G", "C", "C"]
+        JINGLE = [(0.00, 0.20, 76), (0.25, 0.20, 79), (0.50, 0.42, 84),
+                  (1.00, 0.20, 81), (1.25, 0.20, 79), (1.50, 0.42, 76),
+                  (2.00, 0.20, 77), (2.25, 0.20, 81), (2.50, 0.42, 83),
+                  (3.00, 0.20, 84), (3.25, 0.20, 79), (3.50, 0.42, 76)]
+        nbeats = max(0, int(np.floor(jl / 0.5 + 1e-6)))
+        for k in range(nbeats):
+            tb = tw_g + k * 0.5
+            name = JCH[k % len(JCH)]
+            if k == nbeats - 1 and name == "C":
+                name = "G"   # the last beat before the trombone leans on the dominant
+            bass, chord = CH[name]
+            if k % 2 == 0:
+                m = bass if (k // 2) % 2 == 0 else bass + 7
+                add("tuba", I.brass(F(m), 0.28, 0.82, R, kind="tuba", scoop=-28.0), tb, -0.05, 1.0)
+            else:
+                pah(chord, tb, 1.0)
+                add("perc", I.snare(0.36, R, dur=0.2, snappy=0.85), tb, 0.0, 1.0)
+                if tb + 0.25 < j_end - 0.04:
+                    pah(chord, tb + 0.25, 0.55, spread=0.1)
+                    add("perc", I.brush(0.24, R, dur=0.1), tb + 0.25, 0.14, 1.0)
+        for dt, dur, m in JINGLE:
+            if dt >= jl - 0.03:
+                break
+            add("lead", I.glock(F(m), 0.62, R, dur=min(0.9, dur + 0.35)), tw_g + dt, -0.06, 1.0)
+            add("lead", I.vibes(F(m), 0.32, R, dur=0.7, damp=dur + 0.1), tw_g + dt, 0.2, 1.0)
+        sad = j_end + 0.05
+        for dt, dur, m, fall in ((0.0, 0.22, 55, 0.0), (0.32, 0.22, 55, 0.0), (0.64, 0.22, 55, 0.0), (0.96, 0.6, 51, -5.0)):
+            if sad + dt + dur > buttonAt - 2.4:
+                break
+            add("wah", I.brass(F(m), dur, 0.74, R, kind="horn", scoop=-38.0, fall=fall), sad + dt, -0.12, 1.0)
+        tag0 = buttonAt - 2.55
+        if tag0 > sad + 1.4:
+            TAG = [43, 48, 43, 48, 45, 48, 43, 48]
+            ts, k = tag0, 0
+            while ts < buttonAt - 1.15:
+                add("pah", I.pluck(F(TAG[k % len(TAG)]), 0.5, R, dur=0.22, bright=0.5), ts, -0.14, 1.0)
+                if k % 2 == 1:
+                    add("lead", I.vibes(F((79, 76, 79, 84)[(k // 2) % 4]), 0.34, R, dur=0.4, damp=0.15), ts, 0.24, 0.9)
+                ts += 0.25
+                k += 1
+        for tr_, vr in I.snare_roll(buttonAt - 0.9, buttonAt - 0.05, 0.22, 0.76, R, rate=27.0):
+            add("perc", I.snare(vr, R, dur=0.12, snappy=0.7), tr_, 0.0, 0.7)
+        add("perc", rev_cym(0.55, R), buttonAt - 0.55, 0.0, 0.7)
+        hold = max(0.0, sec - buttonAt - 0.02)
+        button(buttonAt, 1.0, hold if 0.25 <= hold < 1.15 else 1.15)
+
+        # ---- ambience + foley of the morning ----
+        add("amb", S.bird_chirps(min(4.6, max(1.0, jolt - 0.4)), R, density=0.5), 0.2, 0.5, 0.45)
+        add("amb", S.bird_chirps(min(1.4, max(0.6, run0 - 0.2)), R, density=0.8), 0.4, -0.5, 0.5)
+        add("amb", S.bird_chirps(min(4.6, max(1.0, reveal0 - rec0 - 0.4)), R, density=0.45), rec0 + 0.2, 0.45, 0.5)
+        add("amb", S.bird_chirps(min(4.0, max(1.0, twistAt - reveal0 - 0.4)), R, density=0.55), reveal0 + 0.3, -0.45, 0.55)
+        add("amb", S.flag_flutter(min(2.4, max(0.8, rec0 - end_run - 0.8)), R), end_run + 0.8, 0.5, 0.4)
+        add("foley", S.creak(0.5, R, rate0=95, rate1=150, rough=0.16), 0.45, 0.05, 0.5)
+
     # ---- buttons ----
     def button(tb, big=1.0, hold=0.0):
         """the final stab; with `hold` > 0 the horns and the sub are held for that long (a freeze-frame chord)"""
@@ -1256,7 +1665,12 @@ def score(script, no_voice=False):
 
     # ================================================== section: arrival / cheerful
     first_stop = reach0 if has_knock else (twistAt if twistAt is not None else buttonAt)
-    if panic:
+    if quest:
+        # the signal-quest film: follows its own storyboard beats - bedroom hunt, jolt, epic sprint, sunrise
+        # fanfare, voice note, sneaky arrival, airplane-mode twist, deflating trombone, held freeze chord
+        quest_score(sec, n, shot, add, pah, groove, cheer, button, R, acts, cast, walkers,
+                    cues=q_cues, twistAt=twistAt, buttonAt=buttonAt, ends=ends)
+    elif panic:
         # the panic film: the same oom-pah band, but it follows the screenplay - sleepy crackle, the alarm, the
         # sprint, the uniform, and the final chord under the frozen frame
         panic_score(sec, pm, n, shot, add, pah, groove, cheer, button, R, acts, cast, walkers,
@@ -1325,7 +1739,7 @@ def score(script, no_voice=False):
         add("perc", rev_cym(0.5, R), end_c - 0.5, 0.0, 0.7)
 
     # ================================================== section: the twist -> sales jingle
-    if twistAt is not None:
+    if twistAt is not None and not quest:
         tw = twistAt
         tw_g = tw + 0.3   # the jingle's own downbeat waits 0.3 s so the guard's one-liner starts on the sparkle, not the band
         add("fx", ka_ching(R, 0.8), tw, 0.05, 1.0)
@@ -1368,16 +1782,16 @@ def score(script, no_voice=False):
             add("lead", I.vibes(F(m), 0.32, R, dur=0.7, damp=dur + 0.1), tw_g + dt, 0.2, 1.0)
         # (the hush under the last line is the point: only the cymbal swell leads into the freeze-frame button)
 
-    # ---- final button ring inside the last 0.7 s (the panic film already rings its own, once) ----
-    if not panic:
+    # ---- final button ring inside the last 0.7 s (the panic and quest films already ring their own, once) ----
+    if not panic and not quest:
         button(buttonAt)
 
     # ================================================== ambience + foley
     amb = S.breeze(sec + 0.4, R, level=0.7, bright=820)
     add("amb", amb[:, : min(N, amb.shape[1])] if amb.shape[1] >= N else amb, 0.0, 0.0, 1.0)
-    if not panic:
+    if not panic and not quest:
         add("amb", S.bird_chirps(sec, R, density=0.45), 0.0, -0.2, 0.5)
-    if walkers and not panic:
+    if walkers and not panic and not quest:
         endw = reach0 if has_knock else min(shot, sec)
         k, ts = 0, 0.2
         while ts < endw - 0.15:
@@ -1470,6 +1884,10 @@ def score(script, no_voice=False):
         gv = dbg(VOICE_RMS - Lv - 0.0) if np.isfinite(Lv) else 1.0
         V = V * gv
         dk = duck_gain(N, spans, depth_db=duck, att=0.28, rel=0.3)
+        # the quest film's bed is dense right up to the scene cuts (arrival fanfare, sprint horn), so its ride holds
+        # the music down through the breath before/after each line instead of only 0.1 s around it
+        hold_f = 12 if quest else 2
+        duck_env = dk.copy()           # the full dialogue-aware bed gain (duck * ride), applied to the quest master
         bed = music * dk[None, :]
         Lbed = integrated(bed[:, active])
         print(f"  voice bus: {len(dlg['lines'])} lines, active {Lv:.1f} LUFS -> {dlg_level:.1f} (gain {20 * np.log10(gv):+.1f} dB); "
@@ -1494,7 +1912,7 @@ def score(script, no_voice=False):
             floor = float(np.percentile(vdb[f0:f1], 25))
             gate = vdb[f0:f1] > floor + 2.0
             ref = float(np.median(vdb[f0:f1][gate])) if gate.any() else floor
-            lo, hi = max(0, f0 - 2), min(nf2, f1 + 2)
+            lo, hi = max(0, f0 - hold_f), min(nf2, f1 + hold_f)
             want = max(-60.0, ref - DLG_OVER_BED)
             fix[lo:hi] = np.fmin(fix[lo:hi], want)
         good = np.flatnonzero(~np.isnan(fix))
@@ -1507,6 +1925,7 @@ def score(script, no_voice=False):
         wf = np.hanning(max(1, ns(0.02)))
         wf /= wf.sum()
         dmp = np.convolve(dmp, wf, mode="same")
+        duck_env = duck_env * dmp
         bed = music * dk[None, :] * dmp[None, :]
         Lbed2 = integrated(bed[:, active])
         print(f"  mixer: bed under speech {Lbed2:.1f} LUFS after riding it to {dlg_level:.1f} dB voice level "
@@ -1560,7 +1979,7 @@ def score(script, no_voice=False):
                 continue
             ref = float(np.percentile(vdb[f0:f1], 60))       # the line's typical level in this mix
             mref = float(np.percentile(mdb[f0:f1], 20))      # the bed where it sits under the words
-            lo, hi = max(0, f0 - 2), min(nfk, f1 + 2)
+            lo, hi = max(0, f0 - hold_f), min(nfk, f1 + hold_f)
             want = max(-80.0, ref - DLG_OVER_BED)
             if mref <= want:
                 continue                                     # already under the words: leave the score alone
@@ -1573,6 +1992,7 @@ def score(script, no_voice=False):
             wf2 = np.hanning(max(1, ns(0.025)))
             wf2 /= wf2.sum()
             dmp2 = np.convolve(dmp2, wf2, mode="same")
+            duck_env = duck_env * dmp2
             bed = bed * dmp2[None, :]
         mix = bed + V
     else:
@@ -1595,6 +2015,11 @@ def score(script, no_voice=False):
             break
         G += TARGET_LUFS - L
     if dlg["lines"]:
+        # the quest film's busy score (sprint horn, arrival fanfare) keeps its mastered solo level in the gaps but
+        # is truly sidechain-ducked and ridden around every spoken line, so the words always sit on top of it.
+        # Other films keep the plain mastered bed untouched (BIMA stays byte-identical).
+        if quest:
+            y = y * duck_env[None, :]
         y = y + V * dbg(VOICE_GAIN)
         # keep the film inside the loudness ceiling BEFORE the guard limiter: a talking cartoon may sit a little hot,
         # but not at -11.5 LUFS (that would be all limiter and no dynamics)
@@ -1602,46 +2027,43 @@ def score(script, no_voice=False):
         if Lt_pre > TARGET_LUFS + 1.0:
             y = y * dbg(TARGET_LUFS + 1.0 - Lt_pre)
         y, gr = limiter(y)
+        if quest:
+            # land the talking quest film on the house -15 LUFS target (the dialogue would otherwise ride the
+            # mastered bed a few tenths hot); scaling after the guard limiter cannot raise a peak
+            y = y * dbg(TARGET_LUFS - integrated(y))
         Lt = integrated(y)
         print(f"master: speech mix {Lt:.2f} LUFS, TP {true_peak(y):.2f} dBTP, guard GR {-20 * np.log10(gr.min()):.2f} dB")
-        # the same measurement the checker makes, on the same 50 ms frame grid: the quietest decile of the line's
-        # frames against the bed where it is loudest (a line lost in a returning cue is lost at its quietest words)
-        sosf = butter(4, [300.0, 4000.0], btype="band", fs=SR, output="sos")
-        fb = sosfilt(sosf, y.mean(0))
+        # dialogue diagnostics on the final master, 50 ms speech-band frames; frames belonging to any line are
+        # speech, not bed, so the bed reference only uses clean frames beside the line (widened if a tight exchange
+        # fills both shoulders)
+        sos = butter(4, [300.0, 4000.0], btype="band", fs=SR, output="sos")
+        fb = sosfilt(sos, y.mean(0))
         nfb = N // nb
         fdb = 20 * np.log10(np.sqrt((fb[: nfb * nb].reshape(nfb, nb) ** 2).mean(1)) + 1e-12)
+        src_f = np.zeros(nfb, bool)
+        for m in dlg["lines"]:
+            src_f[max(0, int(m["at"] / 0.05)):min(nfb, int(np.ceil((m["at"] + m["dur"]) / 0.05)))] = True
+        worst = []
         for m in dlg["lines"]:
             f0, f1 = max(0, int(m["at"] / 0.05)), min(nfb, int(np.ceil((m["at"] + m["dur"]) / 0.05)))
             if f1 - f0 < 4:
                 continue
-            lo10 = float(np.percentile(fdb[f0:f1], 10))
-            bed_w = max(float(np.percentile(fdb[max(0, f0 - 11):f0], 60)) if f0 > 2 else -120.0,
-                        float(np.percentile(fdb[f1:min(nfb, f1 + 11)], 60)) if f1 < nfb - 2 else -120.0)
-            print(f"    check-like {m['at']:5.2f} s  low10 {lo10 - bed_w:+5.1f} dB over the bed")
-        # does the dialogue stand clear of the bed after mastering?
-        sos = butter(4, [300.0, 4000.0], btype="band", fs=SR, output="sos")
-        worst = []
-        for m in dlg["lines"]:
-            i0 = ns(m["at"])
-            i1 = min(N, ns(m["at"] + m["dur"]))
-            if i1 - i0 < ns(0.2):
+            pool = np.concatenate([np.arange(max(0, f0 - 11), f0), np.arange(f1, min(nfb, f1 + 11))])
+            pool = pool[~src_f[pool]]
+            if not pool.size:
+                pool = np.concatenate([np.arange(max(0, f0 - 30), f0), np.arange(f1, min(nfb, f1 + 30))])
+                pool = pool[~src_f[pool]]
+            if not pool.size:
                 continue
-            vseg = sosfilt(sos, y[0, i0:i1] + y[1, i0:i1])
-            pseg = sosfilt(sos, y[0, max(0, i0 - ns(0.3)):i0] + y[1, max(0, i0 - ns(0.3)):i0])
-            qseg = sosfilt(sos, y[0, i1:min(N, i1 + ns(0.3))] + y[1, i1:min(N, i1 + ns(0.3))])
-            w = ns(0.03)
-            def lv(z):
-                if len(z) < w:
-                    return -120.0
-                k = len(z) // w
-                fr = z[:k * w].reshape(k, w)
-                l = 10 * np.log10(np.maximum(1e-14, (fr ** 2).mean(1)))
-                return float(np.percentile(l, 60))
-            worst.append((lv(vseg) - max(lv(pseg), lv(qseg)), m["at"]))
-        worst.sort()
-        n_ok = sum(1 for w in worst if w[0] >= 3.0)
-        print(f"  dialogue check: {n_ok}/{len(worst)} baris >= +3 dB di atas musik (terlemah {worst[0][0]:+.1f} dB "
-              f"di {worst[0][1]:.2f} s)")
+            lo10 = float(np.percentile(fdb[f0:f1], 10))
+            bed_w = float(np.percentile(fdb[pool], 60))
+            print(f"    check-like {m['at']:5.2f} s  low10 {lo10 - bed_w:+5.1f} dB over the bed")
+            worst.append((float(np.percentile(fdb[f0:f1], 60)) - bed_w, m["at"]))
+        if worst:
+            worst.sort()
+            n_ok = sum(1 for w in worst if w[0] >= 3.0)
+            print(f"  dialogue check: {n_ok}/{len(worst)} baris >= +3 dB di atas musik (terlemah {worst[0][0]:+.1f} dB "
+                  f"di {worst[0][1]:.2f} s)")
 
     assert y.shape == (2, N), y.shape
     info = {

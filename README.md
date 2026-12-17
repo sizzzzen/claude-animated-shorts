@@ -81,7 +81,9 @@ render uses the active style, so the approved sound stays consistent; switch or 
 (`STUDIO_TTS=auto`, the default, or `gemini`); without it, or with `STUDIO_TTS=edge`, it falls back to `edge-tts`.
 Each synthesized line is cached under `public/library/audio/voice/` (git-ignored), and the scorer stores the measured
 length in `dialog[].dur` so captions follow the voice. If no provider can synthesize a line (missing key/package or
-offline on a cache miss) it is skipped with a warning and the score still renders.
+offline on a cache miss) it is skipped with a warning and the score still renders. The free Gemini TTS tier allows
+10 requests per day per model: `GEMINI_TTS_FALLBACK_MODEL=gemini-3.8-flash-tts` moves the lines left uncached when
+the primary model's quota runs out to a second Gemini model (its own quota and cache files).
 
 The **Setting** tab also stores an optional **Classai Router** key for DeepSeek (`deepseek-v4.1-flash`) in `.env.local`
 and tests the connection; with it, **Karakter → Buat dengan AI** drafts a character from a sentence (the offline

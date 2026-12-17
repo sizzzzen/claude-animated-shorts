@@ -10,7 +10,10 @@ export type LocKind = "sawah" | "pasar" | "kamar" | "gang" | "sekolah";
 export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari"
   | "marah" | "kaget" | "takut" | "usil" | "malu" | "menawarkan"
   /** the panic pack: sleeping (overhead scenes), waking up, the alarm, the shower sprint, the collar-through-a-necktie dash, the finish line */
-  | "tidur" | "bangun" | "panik" | "mandi" | "berpakaian" | "finish" | "tertunduk";
+  | "tidur" | "bangun" | "panik" | "mandi" | "berpakaian" | "finish" | "tertunduk"
+  /** the signal quest: holding the phone up high searching for bars (a running march when the scene gives a `to`),
+   *  and recording a voice note into the phone held in front of the mouth */
+  | "sinyal" | "pesan";
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berdiri", label: "Berdiri" },
@@ -32,6 +35,8 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berpakaian", label: "Berpakaian terburu-buru" },
   { id: "finish", label: "Finish (penuh kemenangan)" },
   { id: "tertunduk", label: "Tertunduk pasrah" },
+  { id: "sinyal", label: "Cari sinyal (angkat HP)" },
+  { id: "pesan", label: "Rekam voice note (HP)" },
 ];
 
 /** per-character voice overrides read by studio_score.py's voice_profile(); absent fields fall back to the active
@@ -206,6 +211,8 @@ export type SceneCast = {
   to?: [number, number];
   enter?: number;
   leave?: number;
+  /** a storyboard prop the actor keeps in their right hand whatever they are playing (the phone with its airplane badge) */
+  prop?: "phone";
 };
 
 /** a staged effect at scene-local time `at` (seconds): `ciprat` is a bucket of water flung across the runner */

@@ -8,7 +8,25 @@ import {
 import { FPS, Timeline, clamp01, actionsOf, SceneRun } from "./story";
 import { NOINK } from "./ink";
 import { cardShade, blobMaterial, CARD_K } from "./cardshade";
-import type { Action } from "./spec";
+import type { Action, DialogLine, DialogTone } from "./spec";
+
+/** approximate spoken speed per tone (chars/s), matching the caption hold in StudioFilm when a line has no measured dur */
+const CAP_CPS: Record<DialogTone, number> = { biasa: 11.5, jual: 16, kesal: 16, usil: 32, takut: 28, kaget: 14 };
+
+/** tone of the line this character is speaking at film time t (same hold rule as the caption bubble; null when
+ *  someone else is on screen) */
+const spokenTone = (script: { dialog?: DialogLine[]; seconds: number }, cid: string, t: number): DialogTone | null => {
+  const lines = [...(script.dialog ?? [])].filter((l) => l.text.trim()).sort((a, b) => a.at - b.at);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const tone: DialogTone = l.tone ?? "biasa";
+    const held = typeof l.dur === "number" && l.dur > 0 ? l.dur + 0.12
+      : Math.min(4.2, Math.max(0.9, 0.2 + l.text.length / (CAP_CPS[tone] ?? 12)));
+    const end = Math.min(l.at + held, (lines[i + 1] ? lines[i + 1].at : script.seconds) - 0.01, script.seconds);
+    if (t >= l.at && t < end) return l.characterId === cid ? tone : null;
+  }
+  return null;
+};
 
 // ---------------- canvas pool ----------------
 type Entry = { cv: HTMLCanvasElement; tex: THREE.CanvasTexture; w: number; h: number };
@@ -315,6 +333,24 @@ const actOf = (a: Action, u: number, t: number) => {
       tilt = 0.4;
       look = -0.22;
       break;
+    case "sinyal":
+      // the quest: phone hoisted high, waving it at the sky, eyes straining after every last bar
+      expr = "nervous";
+      pose = "signal";
+      headTilt = -5;
+      tilt = -1.8 + 1.5 * Math.sin(2 * Math.PI * 0.85 * t);
+      look = 0.05;
+      wave = Math.sin(2 * Math.PI * 1.3 * t);
+      break;
+    case "pesan":
+      // the voice note: phone up by the chin, chin jutting, words tumbling out in a happy rush
+      expr = "smile";
+      pose = "record";
+      headTilt = 4;
+      tilt = 1.5 + 0.9 * Math.sin(2 * Math.PI * 0.7 * t);
+      look = 0.1;
+      wave = Math.sin(2 * Math.PI * 1.9 * t);
+      break;
     case "berjalan":
       expr = "smile_closed";
       headTilt = -2;
@@ -358,10 +394,14 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
       if (!pl.show(castT)) continue;
       const e = pl.e, ch = pl.ch, at = pl.at(castT), sc = ch.scale ?? 1;
       let act: Action = e.action;
-      // the bucket has landed: the runner recoils, soaked, and drips through the rest of the scene
-      if (act !== "tidur" && fxList.some((ev) => ev.kind === "ciprat" && lt >= ev.at + 0.3)) act = "takut";
+      // the bucket has landed: the runner recoils, soaked, and drips through the rest of the scene - unless they are
+      // in the middle of the signal quest, where the phone stays hoisted to the sky while they shiver, drenched
+      const phoneAct = (a: Action) => a === "sinyal" || a === "pesan";
+      const soaked = act !== "tidur" && fxList.some((ev) => ev.kind === "ciprat" && lt >= ev.at + 0.3);
+      if (soaked && !phoneAct(act)) act = "takut";
       const tw = tl.props.script.twist;
       if (tw && e.characterId === tw.characterId && t >= tw.at) act = tw.action;
+      const wet = soaked && phoneAct(act);
       if (act === "tidur") {
         // flat on the mattress, seen from straight above (camera `atas`): the card lies in the ground plane, head to -z
         const st = Math.round(castT * 30) / 30;
@@ -372,18 +412,24 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
         });
         continue;
       }
-      const moving = act === "berjalan" || act === "berlari" || act === "finish" || act === "mandi";
-      const isRun = act === "berlari" || act === "finish";
+      // a scene with a `to` target makes the signal hunt a sprint: phone hoisted high, legs marching down the lane
+      const raisedRun = act === "sinyal" && !!e.to;
+      const moving = act === "berjalan" || act === "berlari" || act === "finish" || act === "mandi" || raisedRun;
+      const isRun = act === "berlari" || act === "finish" || raisedRun;
       const speed = isRun ? 2.6 : act === "mandi" ? 4.2 : 1.65;
       const phase = moving ? q((lt * speed) % 1, 120) : 0;
       const { expr, headTilt, tilt, look, wave, pose } = actOf(act, u, lt);
+      // the phone poses keep their base expression, but when the speaker's own line turns to shock or fright (the
+      // reveal), the smile drops on the spot while the phone stays raised / in hand
+      const tone = phoneAct(act) && !wet ? spokenTone(tl.props.script, e.characterId, t) : null;
+      const face: Expr = tone === "kaget" ? "shock" : tone === "takut" ? "nervous" : expr;
       const blink = lidAt(t, 31 + run.index * 13 + out.places.length * 7);
       const fo: FrontOpts = {
         mode: moving ? (isRun || act === "mandi" ? "march" : "stroll") : "stand",
-        expr: act === "berlari" ? "nervous" : expr,   // a storyboard sprint is a panic run, not a victory lap
-        headTilt, tilt, look, wave, pose,
+        expr: wet ? "pained" : act === "berlari" ? "nervous" : face,   // a storyboard sprint is a panic run, not a victory lap
+        headTilt, tilt: wet ? tilt + 2.4 * Math.sin(2 * Math.PI * 2.4 * lt) : tilt, look, wave, pose,
         blink, facing: e.facing, lift: isRun ? 70 : act === "mandi" ? 80 : 55, phase,
-        prop: act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
+        prop: phoneAct(act) || e.prop === "phone" ? "phone" : act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
       };
       out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1], at[2],
         { side: false, mirror: false }, fo, {}, sc));
