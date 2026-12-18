@@ -291,12 +291,15 @@ export const makeTimeline = (props: FilmProps): Timeline => {
       }
       if (obj?.kind === "gerbang") return gateWide(15.6, 9.8);
       if (obj?.kind === "sofa") {
-        // push from the open side of the teacher room onto the two parents waiting on the sofa
-        const k = glide(u);
+        // snap-push across the teacher room in the first beat of the scene, landing on a tight close-up of the
+        // empty sofa BEFORE the parents pop in (jumpscare); the rest of the scene only creeps in a little further
+        const lt = localAt(f);
+        const T = 1.2;
+        const k = smooth(Math.min(1, lt / T)) + 0.045 * clamp01((lt - T) / Math.max(0.001, run.sec - T));
         return {
-          pos: [lerp(-0.15, 0.9, k), lerp(1.65, 1.32, k), lerp(6.9, 2.15, k)],
-          look: [lerp(-0.15, 0.9, k), lerp(1.05, 0.86, k), lerp(-0.8, -2.3, k)],
-          fov: lerp(42, 40, k), roll: 0,
+          pos: [lerp(-0.15, 0.92, k), lerp(1.65, 1.32, k), lerp(6.9, 2.05, k)],
+          look: [lerp(-0.15, 0.92, k), lerp(1.05, 0.86, k), lerp(-0.8, -2.32, k)],
+          fov: lerp(42, 39.5, k), roll: 0,
         };
       }
     }

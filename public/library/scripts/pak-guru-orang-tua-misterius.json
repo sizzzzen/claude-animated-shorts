@@ -220,7 +220,7 @@
             -2.45
           ],
           "facing": 1,
-          "enter": 1.1
+          "enter": 1.85
         },
         {
           "characterId": "pocong",
@@ -230,18 +230,18 @@
             -2.45
           ],
           "facing": 1,
-          "enter": 1.1
+          "enter": 1.85
         }
       ],
       "fx": [
         {
           "kind": "poof",
-          "at": 1.1,
+          "at": 1.85,
           "x": 0.9,
           "z": -1.95
         }
       ],
-      "note": "Kamera mendorong ke sofa. Dua tamu muncul dalam asap: Kuntilanak dan Pocong duduk sopan. Pak Guru kaget setengah mati."
+      "note": "Kamera menyapu cepat ke sofa yang kosong dan berhenti dalam close-up; setelah satu tarikan napas, Kuntilanak dan Pocong muncul dalam asap (jumpscare). Pak Guru kaget setengah mati."
     },
     {
       "id": "adegan-6",
