@@ -23,7 +23,7 @@ except Exception:
 
 
 def _gemini_key_set():
-    return bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    return bool(ss.gemini_keys())
 
 
 def catalog():
@@ -60,6 +60,7 @@ def catalog():
         "styles": styles, "actors": actors,
         "tones": {**ss.TONE_STYLE, **(style.get("tone_style") or {})},
         "geminiKey": _gemini_key_set(),
+        "geminiKeys": len(ss.gemini_keys()),
     }
 
 

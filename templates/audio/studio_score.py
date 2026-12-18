@@ -235,16 +235,40 @@ def style_value(key, default=None):
     return default if v is None else v
 
 
+_GEMINI_SPENT = {}  # (api key, model) -> quota/error message; a spent key is skipped for that model
+
+
+def gemini_keys():
+    """Ordered Gemini API keys from GEMINI_API_KEYS, GEMINI_API_KEY and GEMINI_API_KEY_<n> (never logged)."""
+    keys = []
+
+    def add(raw):
+        for part in re.split(r"[,;\s]+", str(raw or "").strip()):
+            if part and part not in keys:
+                keys.append(part)
+
+    add(os.environ.get("GEMINI_API_KEYS"))
+    add(os.environ.get("GEMINI_API_KEY"))
+    numbered = []
+    for name, value in os.environ.items():
+        m = re.fullmatch(r"GEMINI_API_KEY_(\d+)", name)
+        if m and str(value or "").strip():
+            numbered.append((int(m.group(1)), value))
+    for _, value in sorted(numbered):
+        add(value)
+    return keys
+
+
 def tts_provider():
-    """provider = style `provider` (natural: auto) or STUDIO_TTS; auto -> Gemini when GEMINI_API_KEY is set, else edge."""
+    """provider = style `provider` (natural: auto) or STUDIO_TTS; auto -> Gemini when a key is set, else edge."""
     mode = (os.environ.get("STUDIO_TTS") or style_value("provider", "auto") or "auto").strip().lower()
-    has_key = bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+    has_key = bool(gemini_keys())
     if mode == "edge":
         return "edge", ""
     if has_key:
         return "gemini", ""
     if mode == "gemini":
-        return "edge", "GEMINI_API_KEY belum ada; dialog memakai edge-tts"
+        return "edge", "GEMINI_API_KEY / GEMINI_API_KEYS belum ada; dialog memakai edge-tts"
     return "edge", ""
 
 
@@ -412,15 +436,24 @@ class GeminiQuota(RuntimeError):
     """the daily Gemini TTS quota is spent: every further request today would fail the same way"""
 
 
+def _retry_seconds(msg):
+    """seconds from a Gemini error's 'Please retry in 4h54m44s' text (None when absent)."""
+    m = re.search(r"Please retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", msg or "")
+    if not m or not any(m.groups()):
+        return None
+    h, mi, s = m.groups()
+    return int(h or 0) * 3600 + int(mi or 0) * 60 + float(s or 0)
+
+
 _gemini_last = [0.0]
 
 
 def gemini_tts(text, voice, style, model, timeout=180.0):
     """Synthesize one line with Gemini TTS (REST generateContent, unary -> WAV 24 kHz mono) and return the WAV bytes.
-    Calls are paced to the free tier's 3 RPM; minute-level 429s retry after the server's retryDelay, while a daily
-    quota (retryDelay minutes/hours away) raises GeminiQuota at once so the remaining lines fail fast."""
-    key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-    if not key:
+    Calls are paced to the free tier's 3 RPM. A daily quota or a rejected key is remembered per (key, model) and the
+    next configured key is tried, so several AI Studio accounts can cover one batch; all keys spent -> GeminiQuota."""
+    keys = gemini_keys()
+    if not keys:
         raise RuntimeError("GEMINI_API_KEY belum diatur")
     try:
         gap = float(os.environ.get("GEMINI_TTS_MIN_GAP") or 21.0)
@@ -440,56 +473,72 @@ def gemini_tts(text, voice, style, model, timeout=180.0):
     data = json.dumps(body).encode("utf-8")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     last_err = "gagal menghubungi Gemini TTS"
-    for attempt in range(attempts):
-        wait = gap - (time.time() - _gemini_last[0])
-        if wait > 0:
-            time.sleep(wait)
-        _gemini_last[0] = time.time()
-        req = urllib.request.Request(url, data=data, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                reply = json.loads(r.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            raw = e.read().decode("utf-8", "ignore")
-            msg, delay = "", None
+    for ki, key in enumerate(keys, 1):
+        if (key, model) in _GEMINI_SPENT:
+            last_err = _GEMINI_SPENT[(key, model)]
+            continue
+        for attempt in range(attempts):
+            wait = gap - (time.time() - _gemini_last[0])
+            if wait > 0:
+                time.sleep(wait)
+            _gemini_last[0] = time.time()
+            req = urllib.request.Request(url, data=data, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
             try:
-                msg = str((json.loads(raw).get("error") or {}).get("message") or "")
-                m = re.search(r'"retryDelay":\s*"([0-9.]+)s"', raw)
-                delay = float(m.group(1)) if m else None
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    reply = json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                raw = e.read().decode("utf-8", "ignore")
+                msg, delay = "", None
+                try:
+                    msg = str((json.loads(raw).get("error") or {}).get("message") or "")
+                    m = re.search(r'"retryDelay":\s*"([0-9.]+)s"', raw)
+                    delay = float(m.group(1)) if m else None
+                except Exception:
+                    msg = raw[:200]
+                if delay is None and msg:
+                    delay = _retry_seconds(msg)
+                if msg:
+                    detail = next((l.strip() for l in msg.splitlines() if l.strip().startswith("* ")), msg.splitlines()[0])
+                else:
+                    detail = raw[:150]
+                retry = re.search(r"Please retry in [^.\s]+", msg)
+                last_err = f"HTTP {e.code}: {detail[:150]}" + (f" ({retry.group(0)})" if retry else "")
+                if e.code == 429:
+                    wait_s = delay if delay is not None else 30.0
+                    if wait_s > 90 or attempt == attempts - 1:
+                        _GEMINI_SPENT[(key, model)] = last_err
+                        left = sum(1 for k in keys if (k, model) not in _GEMINI_SPENT)
+                        if left:
+                            print(f"  tts    kunci Gemini #{ki} habis untuk {model}; coba kunci berikutnya")
+                        break
+                    time.sleep(wait_s + 2.0)
+                    continue
+                if e.code in (401, 403) or (e.code == 400 and "api key" in msg.lower()):
+                    _GEMINI_SPENT[(key, model)] = last_err
+                    left = sum(1 for k in keys if (k, model) not in _GEMINI_SPENT)
+                    if left:
+                        print(f"  tts    kunci Gemini #{ki} ditolak; coba kunci berikutnya")
+                    break
+                if e.code >= 500 and attempt < attempts - 1:
+                    time.sleep(4.0 * (attempt + 1))
+                    continue
+                raise RuntimeError(last_err)
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                last_err = f"{e.__class__.__name__}: {str(e)[:140]}"
+                if attempt < attempts - 1:
+                    time.sleep(3.0 * (attempt + 1))
+                    continue
+                break
+            try:
+                parts = reply["candidates"][0]["content"]["parts"]
+                out = base64.b64decode(next(p["inlineData"]["data"] for p in parts if p.get("inlineData")))
             except Exception:
-                msg = raw[:200]
-            if msg:
-                detail = next((l.strip() for l in msg.splitlines() if l.strip().startswith("* ")), msg.splitlines()[0])
-            else:
-                detail = raw[:150]
-            retry = re.search(r"Please retry in [^.\s]+", msg)
-            last_err = f"HTTP {e.code}: {detail[:150]}" + (f" ({retry.group(0)})" if retry else "")
-            if e.code == 429:
-                wait_s = delay if delay is not None else 30.0
-                if wait_s > 90 or attempt == attempts - 1:
-                    raise GeminiQuota(last_err)
-                time.sleep(wait_s + 2.0)
-                continue
-            if e.code >= 500 and attempt < attempts - 1:
-                time.sleep(4.0 * (attempt + 1))
-                continue
-            break
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            last_err = f"{e.__class__.__name__}: {str(e)[:140]}"
-            if attempt < attempts - 1:
-                time.sleep(3.0 * (attempt + 1))
-                continue
-            break
-        try:
-            parts = reply["candidates"][0]["content"]["parts"]
-            out = base64.b64decode(next(p["inlineData"]["data"] for p in parts if p.get("inlineData")))
-        except Exception:
-            why = (reply.get("promptFeedback") or {}).get("blockReason") or "balasan tanpa audio"
-            raise RuntimeError(f"Gemini TTS tidak mengembalikan audio ({why})")
-        if out[:4] != b"RIFF":
-            raise RuntimeError("Gemini TTS mengembalikan audio yang bukan WAV")
-        return out
-    raise RuntimeError(last_err)
+                why = (reply.get("promptFeedback") or {}).get("blockReason") or "balasan tanpa audio"
+                raise RuntimeError(f"Gemini TTS tidak mengembalikan audio ({why})")
+            if out[:4] != b"RIFF":
+                raise RuntimeError("Gemini TTS mengembalikan audio yang bukan WAV")
+            return out
+    raise GeminiQuota(last_err)
 
 
 async def _synth_all(jobs):

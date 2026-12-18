@@ -51,12 +51,13 @@ export type VoiceCatalog = {
   provider: "gemini" | "edge" | string; note: string; model: string;
   styles: VoiceStyleInfo[]; actors: VoiceActorInfo[]; tones: Record<string, string>;
   geminiKey: boolean;
+  geminiKeys?: number;
   envOverrides?: { model: string; style: string; tts: string; maxPause: string };
 };
 export type AiSettings = {
   provider: string; baseUrl: string; model: string; keySet: boolean; keyMask: string;
   defaults: { baseUrl: string; model: string }; endpointDocs: string;
-  geminiKeySet: boolean; geminiModelEnv: string; voiceStyleEnv: string; envFile: string;
+  geminiKeySet: boolean; geminiKeys?: number; geminiModelEnv: string; voiceStyleEnv: string; envFile: string;
 };
 export type SettingsResponse = { ai: AiSettings; voice: VoiceCatalog };
 export type AiTestResult = { ok: boolean; model: string; reply: string; latencyMs: number; baseUrl: string };

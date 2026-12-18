@@ -121,6 +121,21 @@ const maskKey = (key: string) => {
   return `${key.slice(0, 5)}…${key.slice(-4)}`;
 };
 
+/** ordered Gemini TTS keys from GEMINI_API_KEYS, GEMINI_API_KEY and GEMINI_API_KEY_<n> (values never leave .env.local) */
+const geminiKeys = (env: Record<string, string>): string[] => {
+  const keys: string[] = [];
+  const add = (raw?: string) => {
+    for (const part of String(raw || "").split(/[,;\s]+/)) if (part && !keys.includes(part)) keys.push(part);
+  };
+  add(env.GEMINI_API_KEYS);
+  add(env.GEMINI_API_KEY);
+  Object.keys(env)
+    .filter((k) => /^GEMINI_API_KEY_\d+$/.test(k))
+    .sort((a, b) => Number(a.replace(/\D/g, "")) - Number(b.replace(/\D/g, "")))
+    .forEach((k) => add(env[k]));
+  return keys;
+};
+
 type AiCfg = { baseUrl: string; model: string; apiKey: string };
 const readAiConfig = (): AiCfg => {
   const env = readEnvLocal();
@@ -134,11 +149,12 @@ const readAiConfig = (): AiCfg => {
 const publicAiConfig = () => {
   const c = readAiConfig();
   const env = readEnvLocal();
+  const gkeys = geminiKeys(env);
   return {
     provider: "Classai Router (OpenAI-compatible)",
     baseUrl: c.baseUrl, model: c.model, keySet: !!c.apiKey, keyMask: maskKey(c.apiKey),
     defaults: AI_DEFAULTS, endpointDocs: "https://router.classai.id/docs/endpoint",
-    geminiKeySet: !!(env.GEMINI_API_KEY || "").trim(),
+    geminiKeySet: gkeys.length > 0, geminiKeys: gkeys.length,
     geminiModelEnv: (env.GEMINI_TTS_MODEL || "").trim(),
     voiceStyleEnv: (env.STUDIO_VOICE_STYLE || "").trim(),
     envFile: ".env.local",

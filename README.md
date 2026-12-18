@@ -77,13 +77,15 @@ npm run render:studio -- lapak-ayam-bu-dwi  # out/naskah/lapak-ayam-bu-dwi.mp4 (
 Voice and audio settings are locked in a named render style (`templates/audio/voice_styles.json`, active `natural`:
 Gemini `gemini-3.8-flash-lite-tts`, the per-actor Indonesian voices, acting style, tone directions and mix). Every
 render uses the active style, so the approved sound stays consistent; switch or inspect styles in the dashboard's
-**Setting** tab, and add new styles under `styles` in that JSON. With `GEMINI_API_KEY` set, dialogue uses Gemini TTS
-(`STUDIO_TTS=auto`, the default, or `gemini`); without it, or with `STUDIO_TTS=edge`, it falls back to `edge-tts`.
+**Setting** tab, and add new styles under `styles` in that JSON. With at least one Gemini key set, dialogue uses Gemini TTS
+(`STUDIO_TTS=auto`, the default, or `gemini`); without one, or with `STUDIO_TTS=edge`, it falls back to `edge-tts`.
 Each synthesized line is cached under `public/library/audio/voice/` (git-ignored), and the scorer stores the measured
 length in `dialog[].dur` so captions follow the voice. If no provider can synthesize a line (missing key/package or
 offline on a cache miss) it is skipped with a warning and the score still renders. The free Gemini TTS tier allows
-10 requests per day per model: `GEMINI_TTS_FALLBACK_MODEL=gemini-3.8-flash-tts` moves the lines left uncached when
-the primary model's quota runs out to a second Gemini model (its own quota and cache files).
+10 requests per day per model. Add one key per AI Studio account with `GEMINI_API_KEYS=key1,key2` or
+`GEMINI_API_KEY_2`, `_3`, … and the scorer moves to the next key whenever one hits its daily quota or is rejected;
+`GEMINI_TTS_FALLBACK_MODEL=gemini-3.8-flash-tts` adds a second Gemini model (its own quota and cache files) when
+every key is spent on the primary model.
 
 The **Setting** tab also stores an optional **Classai Router** key for DeepSeek (`deepseek-v4.1-flash`) in `.env.local`
 and tests the connection; with it, **Karakter → Buat dengan AI** drafts a character from a sentence (the offline

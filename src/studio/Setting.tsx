@@ -139,7 +139,9 @@ export const Setting: React.FC = () => {
                     TTS aktif: {voice.provider === "gemini" ? "Gemini TTS" : "edge-tts (fallback)"}
                   </span>
                   <span className={`badge ${voice.geminiKey ? "saved" : ""}`}>
-                    GEMINI_API_KEY {voice.geminiKey ? "terpasang" : "belum ada"}
+                    GEMINI_API_KEY {voice.geminiKey
+                      ? `terpasang${(voice.geminiKeys || 1) > 1 ? ` (${voice.geminiKeys} kunci)` : ""}`
+                      : "belum ada"}
                   </span>
                 </div>
                 {voice.note && <div className="warn" style={{ marginTop: 10 }}>{voice.note}</div>}
