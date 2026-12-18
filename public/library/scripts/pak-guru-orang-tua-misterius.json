@@ -1,7 +1,7 @@
 {
   "id": "pak-guru-orang-tua-misterius",
   "title": "PAK GURU — ORANG TUA MISTERIUS!",
-  "prompt": "Cerita 6 adegan, total 33,8 detik. Pagi di gerbang SMA, Rian berlari telat (4,6 detik). Di ruang guru Pak Guru memarahinya, Rian malah menantang: beneran, Pak, Bapak berani? (6,1 detik). Pak Guru sombong, tidak takut siapa pun; Rian memanggil orang tuanya sekarang (6,8 detik). Tak lama kemudian Pak Guru sudah siap menghadapi mereka (4,6 detik). Rian mempersilakan duduk, lalu kamera zoom ke sofa: ternyata orang tua Rian Kuntilanak dan Pocong (6,9 detik). Pak Guru meminta maaf, Rian minta izin telat lagi besok, frame beku (4,8 detik).",
+  "prompt": "Cerita 6 adegan, total 33,3 detik. Pagi di gerbang SMA, Rian berlari telat (4,6 detik). Di ruang guru Pak Guru memarahinya, Rian malah menantang: beneran, Pak, Bapak berani? (6,1 detik). Pak Guru sombong, tidak takut siapa pun; Rian memanggil orang tuanya sekarang (6,8 detik). Tak lama kemudian Pak Guru sudah siap menghadapi mereka (4,6 detik). Rian mempersilakan duduk, lalu kamera zoom ke sofa: ternyata orang tua Rian Kuntilanak dan Pocong (6,9 detik). Pak Guru meminta maaf, Rian minta izin telat lagi besok, frame beku (4,3 detik).",
   "locationId": "ruang-guru",
   "cast": [
     {
@@ -247,7 +247,7 @@
       "id": "adegan-6",
       "title": "Maaf, Pak Guru — frame beku",
       "locationId": "ruang-guru",
-      "seconds": 4.8,
+      "seconds": 4.3,
       "camera": "sedang",
       "focusCharacterId": "pak-guru",
       "cast": [
@@ -291,7 +291,7 @@
       "note": "Pak Guru meminta maaf sambil gemetar. Rian menyeringai dan minta izin telat lagi besok. Frame beku di wajah Pak Guru."
     }
   ],
-  "freezeAt": 33.1,
+  "freezeAt": 32.7,
   "twist": {
     "characterId": "pak-guru",
     "action": "takut",
@@ -385,19 +385,19 @@
     {
       "characterId": "rian",
       "at": 31.85,
-      "text": "Makasih, Pak! Besok telat lagi, ya?",
+      "text": "Makasih pak! Besok boleh telat lagi ya?",
       "tone": "usil",
-      "dur": 1.5
+      "dur": 1.1
     }
   ],
-  "seconds": 33.8,
+  "seconds": 33.3,
   "shots": [
     138,
     183,
     204,
     138,
     207,
-    144
+    129
   ],
   "createdAt": "2026-12-18T07:00:00.000Z"
 }
