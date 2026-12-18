@@ -3,7 +3,7 @@
 // so the same document always produces the same person, at any camera distance (the pool picks a resolution tier).
 import * as THREE from "three";
 import {
-  Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow, fxSplash, fxRing, topSleep,
+  Pen, bodyFront, bodySide, Expr, FrontOpts, SideOpts, Outfit, fxContact, fxShadow, fxSplash, fxRing, fxPuff, topSleep,
 } from "./toon";
 import { FPS, Timeline, clamp01, actionsOf, SceneRun } from "./story";
 import { NOINK } from "./ink";
@@ -351,6 +351,31 @@ const actOf = (a: Action, u: number, t: number) => {
       look = 0.1;
       wave = Math.sin(2 * Math.PI * 1.9 * t);
       break;
+    case "duduk":
+      // seated on the sofa, hands on the knees, waiting to be called on
+      expr = "smile_closed";
+      headTilt = -1;
+      tilt = 0.4;
+      look = 0.04;
+      break;
+    case "melayang":
+      // floating a hand's width off the floor, arms reaching, the ghost stare
+      expr = "teror";
+      pose = "haunt";
+      headTilt = 2;
+      tilt = 1.6 * Math.sin(2 * Math.PI * 0.45 * t);
+      look = 0.02;
+      wave = Math.sin(2 * Math.PI * 0.8 * t);
+      break;
+    case "menghantui":
+      // the polite haunt: a slow drift and a stare that never blinks
+      expr = "teror";
+      pose = "haunt";
+      headTilt = -3;
+      tilt = -1.8 + 1.4 * Math.sin(2 * Math.PI * 0.32 * t);
+      look = 0.1;
+      wave = Math.sin(2 * Math.PI * 0.6 * t);
+      break;
     case "berjalan":
       expr = "smile_closed";
       headTilt = -2;
@@ -379,16 +404,25 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
     const lt = Math.max(0, t - shot.a / FPS), castT = Math.min(lt, run.sec);
     const fxList = run.scene.fx ?? [];
     for (const ev of fxList) {
-      if (ev.kind !== "ciprat") continue;
       const dt = lt - ev.at;
-      if (dt < 0 || dt > 1.45) continue;
       const who = run.places.find((x) => x.ch.id === run.scene.focusCharacterId) ?? run.lead;
       const c = who ? who.at(castT) : ([0, 0, 0] as [number, number, number]);
-      const k = clamp01(dt / 1.4);
-      out.fx.push({
-        key: `fxSplash|${q(k, 24)}`, cw: 800, ch: 800, draw: (pen) => fxSplash(pen, k),
-        x: c[0] + 0.1 * (ev.side ?? 1), y: 1.34, z: c[2] + 0.72, w: 2.7, h: 2.7, rot: 0,
-      });
+      if (ev.kind === "ciprat") {
+        if (dt < 0 || dt > 1.45) continue;
+        const k = clamp01(dt / 1.4);
+        out.fx.push({
+          key: `fxSplash|${q(k, 24)}`, cw: 800, ch: 800, draw: (pen) => fxSplash(pen, k),
+          x: c[0] + 0.1 * (ev.side ?? 1), y: 1.34, z: c[2] + 0.72, w: 2.7, h: 2.7, rot: 0,
+        });
+      } else if (ev.kind === "poof") {
+        // the parents arrive in a puff of smoke: one soft grey bloom that swells and fades
+        if (dt < 0 || dt > 1.05) continue;
+        const k = clamp01(dt / 1.0);
+        out.fx.push({
+          key: `fxPuff|${q(k, 24)}`, cw: 300, ch: 300, draw: (pen) => fxPuff(pen, k),
+          x: ev.x ?? c[0], y: 0.95, z: ev.z ?? c[2], w: 1.9, h: 1.9, rot: 0, soft: true,
+        });
+      }
     }
     for (const pl of run.places) {
       if (!pl.show(castT)) continue;
@@ -418,22 +452,28 @@ export const stage = (tl: Timeline, t: number, cam: CamInfo): Stage => {
       const isRun = act === "berlari" || act === "finish" || raisedRun;
       const speed = isRun ? 2.6 : act === "mandi" ? 4.2 : 1.65;
       const phase = moving ? q((lt * speed) % 1, 120) : 0;
-      const { expr, headTilt, tilt, look, wave, pose } = actOf(act, u, lt);
+      const base = actOf(act, u, lt);
+      const seated = act === "duduk";
+      const floating = act === "melayang" || act === "menghantui";
+      // a floating ghost hangs a hand's width above the floor and bobs there; the shroud keeps its arms bound
+      const dy = floating ? 0.24 + 0.045 * Math.sin(2 * Math.PI * 0.75 * lt) : 0;
+      const pose = ch.outfit.shroud ? "bound" : floating ? "haunt" : base.pose;
       // the phone poses keep their base expression, but when the speaker's own line turns to shock or fright (the
       // reveal), the smile drops on the spot while the phone stays raised / in hand
       const tone = phoneAct(act) && !wet ? spokenTone(tl.props.script, e.characterId, t) : null;
-      const face: Expr = tone === "kaget" ? "shock" : tone === "takut" ? "nervous" : expr;
+      const face: Expr = tone === "kaget" ? "shock" : tone === "takut" ? "nervous" : base.expr;
       const blink = lidAt(t, 31 + run.index * 13 + out.places.length * 7);
       const fo: FrontOpts = {
-        mode: moving ? (isRun || act === "mandi" ? "march" : "stroll") : "stand",
+        mode: seated ? "duduk" : moving ? (isRun || act === "mandi" ? "march" : "stroll") : "stand",
         expr: wet ? "pained" : act === "berlari" ? "nervous" : face,   // a storyboard sprint is a panic run, not a victory lap
-        headTilt, tilt: wet ? tilt + 2.4 * Math.sin(2 * Math.PI * 2.4 * lt) : tilt, look, wave, pose,
+        headTilt: base.headTilt, tilt: wet ? base.tilt + 2.4 * Math.sin(2 * Math.PI * 2.4 * lt) : base.tilt, look: base.look,
+        wave: base.wave, pose,
         blink, facing: e.facing, lift: isRun ? 70 : act === "mandi" ? 80 : 55, phase,
         prop: phoneAct(act) || e.prop === "phone" ? "phone" : act === "menawarkan" ? "ayam" : ch.prop === "spool" && !moving ? "spool" : null,
       };
-      out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1], at[2],
+      out.places.push(person(cam, { o: ch.outfit, okey: `${ch.id}|${ch.seed}`, seed: ch.seed }, at[0], at[1] + dy, at[2],
         { side: false, mirror: false }, fo, {}, sc));
-      blob(out, at[0], at[1], at[2], sc);
+      if (!floating) blob(out, at[0], at[1], at[2], sc);
     }
     return out;
   }

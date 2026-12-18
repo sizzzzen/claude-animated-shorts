@@ -1,0 +1,20 @@
+{
+  "id": "ruang-guru",
+  "name": "Ruang Guru SMA 1 Nusantara",
+  "kind": "ruangguru",
+  "waktu": "pagi",
+  "seed": 4,
+  "prompt": "Ruang guru sekolah pagi: papan tulis, meja guru, sofa tamu, jam dinding, lemari trofi, pot bunga",
+  "props": {
+    "padi": false,
+    "warung": false,
+    "bendera": false,
+    "rumah": 0,
+    "los": 0,
+    "palem": 0,
+    "jam": true,
+    "papanTulis": true,
+    "sofa": true
+  },
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

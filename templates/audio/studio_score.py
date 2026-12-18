@@ -756,8 +756,41 @@ def prepare_dialog(script, no_voice=False, cast_override=None):
         if fb_err:
             gem_err = f"{gem_err}; cadangan {fb}: {fb_err}"
     left = sum(1 for j in gem_jobs if not os.path.exists(j["path"]))
+    edge_fallback = []
     if left:
-        res["warn"] = f"{gem_err}; {left} baris belum ter-cache dilewati"
+        # last resort when both Gemini models are out of quota: the same actor's edge-tts chain voices the remaining
+        # lines, so the film still has every line. These takes are logged as `edge`; a later run with Gemini quota
+        # available re-synthesizes them from the Gemini cache and the natural style is restored.
+        for m in metas:
+            if m["profile"].get("provider") != "gemini":
+                continue
+            if all(os.path.exists(c["path"]) for c in m["chunks"]):
+                continue
+            prof = m["profile"]
+            chunks = []
+            for c in performance_chunks(m["text"], prof, m["tone"]):
+                rate, pitch = f"{c['rate']:+d}%", f"{c['pitch']:+d}Hz"
+                path = voice_cache_path(prof["voice"], rate, pitch, c["text"])
+                chunks.append({**c, "rate": rate, "pitch": pitch, "path": path})
+                if not os.path.exists(path):
+                    edge_jobs.append({"text": c["text"], "voice": prof["voice"], "rate": rate, "pitch": pitch,
+                                      "path": path, "tmp": path + ".part.mp3"})
+            m["chunks"] = chunks
+            m["profile"] = {**prof, "provider": "edge"}
+            m["voice"] = prof["voice"]
+            m["rate"] = f"{prof['rate']:+d}%"
+            m["pitch"] = f"{prof['pitch']:+d}Hz"
+            m["model"] = ""
+            m["style"] = ""
+            edge_fallback.append(m)
+        if edge_fallback:
+            # the take is now a mix: keep the log honest about which engines actually voiced it
+            kept = sum(1 for m in metas if m["profile"].get("provider") == "gemini")
+            res["provider"] = "gemini+edge" if kept else "edge"
+            print(f"  tts    {len(edge_fallback)} baris fallback ke edge-tts (rantai aktor yang sama)")
+            res["warn"] = f"{gem_err}; {len(edge_fallback)} baris memakai fallback edge-tts"
+        else:
+            res["warn"] = f"{gem_err}; {left} baris belum ter-cache dilewati"
     if edge_jobs:
         try:
             asyncio.run(_synth_all(edge_jobs))

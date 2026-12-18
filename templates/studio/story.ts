@@ -219,10 +219,12 @@ export const makeTimeline = (props: FilmProps): Timeline => {
   // landmark positions in their sets (kit.ts builds them at these coordinates)
   const CLOCK: Vec3 = [1.15, 2.2, -2.8];
   const GATE: Vec3 = [0, 1.85, -1.35];
-  const focusObjOf = (run: SceneRun): { kind: "jam" | "gerbang"; point: Vec3 } | null => {
-    const k = run.scene.focusObject ?? (run.location.kind === "kamar" ? "jam" : run.location.kind === "sekolah" ? "gerbang" : undefined);
+  const SOFA: Vec3 = [0.9, 0.9, -2.35];
+  const focusObjOf = (run: SceneRun): { kind: "jam" | "gerbang" | "sofa"; point: Vec3 } | null => {
+    const k = run.scene.focusObject
+      ?? (run.location.kind === "kamar" ? "jam" : run.location.kind === "sekolah" ? "gerbang" : run.location.kind === "ruangguru" ? "sofa" : undefined);
     if (!k) return null;
-    return k === "jam" ? { kind: "jam", point: CLOCK } : { kind: "gerbang", point: GATE };
+    return k === "jam" ? { kind: "jam", point: CLOCK } : k === "gerbang" ? { kind: "gerbang", point: GATE } : { kind: "sofa", point: SOFA };
   };
 
   const sceneCam = (id: number, f: number): Cam => {
@@ -247,6 +249,8 @@ export const makeTimeline = (props: FilmProps): Timeline => {
     const push = (pos: Vec3, look: Vec3, fov: number, rate = 0.0004): Cam => dolly(pos, look, pushK(f, fa, rate), { fov });
     // the bedroom: camera in the open fourth wall, bed on the right, wall clock + window behind
     const roomWide = (): Cam => push([cx + 0.4, 1.62, cz + 4.6], [cx + 0.05, 1.15, cz - 0.9], 42, 0.0003);
+    // the teacher room: tall and wide enough for both the desk and the sofa, sofa on the right
+    const guruWide = (): Cam => push([cx + 0.5, 1.7, cz + 6.6], [cx + 0.1, 1.05, cz - 0.6], 43, 0.0002);
     // the school gate seen from the yard: begins wide enough for both pillars (7 m) in portrait, pushes toward the cast
     const gateWide = (far0: number, far1: number, near = 0.00035): Cam => {
       const k = smooth(u);
@@ -286,23 +290,42 @@ export const makeTimeline = (props: FilmProps): Timeline => {
         };
       }
       if (obj?.kind === "gerbang") return gateWide(15.6, 9.8);
+      if (obj?.kind === "sofa") {
+        // push from the open side of the teacher room onto the two parents waiting on the sofa
+        const k = glide(u);
+        return {
+          pos: [lerp(-0.15, 0.9, k), lerp(1.65, 1.32, k), lerp(6.9, 2.15, k)],
+          look: [lerp(-0.15, 0.9, k), lerp(1.05, 0.86, k), lerp(-0.8, -2.3, k)],
+          fov: lerp(42, 40, k), roll: 0,
+        };
+      }
     }
     if (recipe === "dekat") {
       // close-up sits on the face, a little further back than a head shot so the curly hair stays in frame
       return dolly([L[0] + 0.55, 1.62, L[2] + 4.7], [L[0], 1.42, L[2]], pushK(f, fa, 0.0012), { fov: 34 });
     }
     if (recipe === "sedang") {
+      if (kind === "ruangguru") {
+        // group medium in the teacher room: teacher and pupil full-frame on the left, the sofa with the two
+        // seated parents kept inside the right edge
+        return dolly([cx - 0.24, 1.5, cz + 7.9], [cx - 0.34, 1.05, cz + 0.65], pushK(f, fa, 0.0002), { fov: 42 });
+      }
       const dist = Math.max(6.4, fit(2.4, 42));
       return dolly([L[0] + 1.15, 1.36, L[2] + dist], [L[0], 1.32, L[2] + 0.15], pushK(f, fa, 0.0006), { fov: 42 });
     }
     if (recipe === "lebar") {
       if (kind === "kamar") return roomWide();
+      if (kind === "ruangguru") return guruWide();
       if (kind === "sekolah") return gateWide(16.5, 14.2);
       const pos: Vec3 = [cx + 0.55, 2.38, cz + Math.max(9.4, fit(bw / 2 + 0.55, 38)) + 0.3 * bd];
       return push(pos, [cx + 0.05, 1.6, cz - 2.2], 38, 0.00035);
     }
     // auto: the set's house framing
     if (kind === "kamar") return roomWide();
+    if (kind === "ruangguru") {
+      const dist = Math.max(4.8, fit(Math.max(1.05, bw / 2 + 0.5), 42));
+      return dolly([cx + 0.35, 1.46, cz + dist + 0.9], [cx - 0.05, 1.08, cz - 0.1], pushK(f, fa, 0.0004), { fov: 42 });
+    }
     if (kind === "sekolah") return gateWide(13.4, 11.4);
     if (kind === "gang") {
       const dist = Math.max(6.4, fit(2.4, 42));

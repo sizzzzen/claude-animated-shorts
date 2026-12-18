@@ -6,14 +6,16 @@ import type { Outfit } from "./toon";
 export type V3 = [number, number, number];
 export type Build = "kid" | "adult" | "stout";
 export type Waktu = "senja" | "pagi";
-export type LocKind = "sawah" | "pasar" | "kamar" | "gang" | "sekolah";
+export type LocKind = "sawah" | "pasar" | "kamar" | "gang" | "sekolah" | "ruangguru";
 export type Action = "berdiri" | "melambai" | "tertawa" | "menunjuk" | "berjalan" | "berlari"
   | "marah" | "kaget" | "takut" | "usil" | "malu" | "menawarkan"
   /** the panic pack: sleeping (overhead scenes), waking up, the alarm, the shower sprint, the collar-through-a-necktie dash, the finish line */
   | "tidur" | "bangun" | "panik" | "mandi" | "berpakaian" | "finish" | "tertunduk"
   /** the signal quest: holding the phone up high searching for bars (a running march when the scene gives a `to`),
    *  and recording a voice note into the phone held in front of the mouth */
-  | "sinyal" | "pesan";
+  | "sinyal" | "pesan"
+  /** the teacher-room comedy: sitting on the sofa, floating in, and the polite haunting of two very real parents */
+  | "duduk" | "melayang" | "menghantui";
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: "berdiri", label: "Berdiri" },
@@ -37,6 +39,9 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: "tertunduk", label: "Tertunduk pasrah" },
   { id: "sinyal", label: "Cari sinyal (angkat HP)" },
   { id: "pesan", label: "Rekam voice note (HP)" },
+  { id: "duduk", label: "Duduk (sofa)" },
+  { id: "melayang", label: "Melayang" },
+  { id: "menghantui", label: "Menghantui" },
 ];
 
 /** per-character voice overrides read by studio_score.py's voice_profile(); absent fields fall back to the active
@@ -148,6 +153,10 @@ export type LocationFlags = {
   papan?: boolean;
   /** sekolah: the iron gate leaves are shut across the drive (a Sunday / holiday school) */
   gerbangTutup?: boolean;
+  /** ruangguru: the whiteboard behind the teacher's desk */
+  papanTulis?: boolean;
+  /** ruangguru: the parents' sofa against the back wall (the reveal) */
+  sofa?: boolean;
 };
 
 export type LocationSpec = {
@@ -197,8 +206,8 @@ export const CAMERAS: { id: CameraRecipe; label: string }[] = [
   { id: "depan", label: "Depan, dikejar kamera (depan)" },
 ];
 
-/** objects a `zoom` scene can push in on: the bedroom wall clock or the school gate */
-export type FocusObject = "jam" | "gerbang";
+/** objects a `zoom` scene can push in on: the bedroom wall clock, the school gate, or the teacher room's sofa */
+export type FocusObject = "jam" | "gerbang" | "sofa";
 
 /** one character's blocking inside a scene. `at` is where they stand at the scene's first frame; `to` (optional)
  *  glides them to that ground point by the scene's last frame (a runner crossing the gang); `enter`/`leave` hide them
@@ -215,8 +224,9 @@ export type SceneCast = {
   prop?: "phone";
 };
 
-/** a staged effect at scene-local time `at` (seconds): `ciprat` is a bucket of water flung across the runner */
-export type SceneFx = { kind: "ciprat"; at: number; side?: -1 | 1 };
+/** a staged effect at scene-local time `at` (seconds): `ciprat` is a bucket of water flung across the runner,
+ *  `poof` is the little smoke puff the two parents arrive in (optionally placed at x/z on the set) */
+export type SceneFx = { kind: "ciprat" | "poof"; at: number; side?: -1 | 1; x?: number; z?: number };
 
 /** one scene of a multi-location film: its own set (`locationId`), duration, camera recipe and cast. A film without
  *  `scenes` keeps the classic single-location behaviour (the shot list comes from `seconds` alone). */
@@ -319,12 +329,13 @@ export const newId = (name: string, taken: string[]) => {
 export const now = () => new Date().toISOString();
 
 /** skins used across the packs (the default sawo matang is toon.ts SKIN) */
-export const SKINS = ["#ebbb92", "#f5c9a0", "#ecd0b6", "#c99067"] as const;
+export const SKINS = ["#ebbb92", "#f5c9a0", "#ecd0b6", "#c99067", "#e8ddcc"] as const;
 export const SKIN_LABEL: Record<string, string> = {
   "#ebbb92": "sawo matang",
   "#f5c9a0": "langsat",
   "#ecd0b6": "putih",
   "#c99067": "gelap",
+  "#e8ddcc": "pucat (hantu)",
 };
 
 /** colours the prompt parser knows, Indonesian name -> hex */
@@ -351,6 +362,8 @@ export const ROLE_PRESETS: Record<string, { role: string; build: Build; outfit: 
   muslimah: { role: "muslimah", build: "adult", scale: 1, outfit: { jacket: "#5b4268", pants: "#4a3a4c", boots: "#3a2a20", hat: "bonnet", hijab: "#e9cf8f", dress: "#7d5a86" } },
   // an SMA student: grey/white uniform, black curly hair, a backpack (the black BIMA short's hero)
   pelajar: { role: "pelajar", build: "adult", scale: 0.97, outfit: { jacket: "#e6e4de", pants: "#8e9199", boots: "#2a2320", hat: "hair", hair: "#1b181a", buttons: "#3a3f4a", shorts: false } },
+  // a teacher in a batik shirt and glasses (the teacher-room comedy)
+  guru: { role: "guru", build: "adult", scale: 1, outfit: { jacket: "#8a6a4a", pants: "#3b4a63", boots: "#2a2320", hat: "hair", hair: "#2a2320", batik: "#e6c68e", glasses: true, moustache: "#3a2a20" } },
 };
 
 export const defaultFlags = (kind: LocKind): LocationFlags =>
@@ -362,7 +375,9 @@ export const defaultFlags = (kind: LocKind): LocationFlags =>
         ? { padi: false, warung: true, bendera: true, rumah: 5, los: 0, palem: 2 }
         : kind === "sekolah"
           ? { padi: false, warung: false, bendera: true, rumah: 1, los: 0, palem: 3, papan: true }
-          : { padi: false, warung: false, bendera: true, rumah: 2, los: 8, palem: 5 };
+          : kind === "ruangguru"
+            ? { padi: false, warung: false, bendera: false, rumah: 0, los: 0, palem: 0, jam: true, papanTulis: true, sofa: true }
+            : { padi: false, warung: false, bendera: true, rumah: 2, los: 8, palem: 5 };
 
 export const defaultWaktu = (kind: LocKind): Waktu => (kind === "sawah" ? "senja" : "pagi");
 

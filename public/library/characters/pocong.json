@@ -1,0 +1,20 @@
+{
+  "id": "pocong",
+  "name": "Papa Pocong",
+  "role": "pocong",
+  "prompt": "Pocong: tubuh terbungkus kain kafan putih, tali di leher, pinggang dan kaki, wajah pucat terlihat dari celah kain",
+  "seed": 2,
+  "outfit": {
+    "skin": "#e8ddcc",
+    "jacket": "#efe9dc",
+    "pants": "#efe9dc",
+    "boots": "#e6ddc9",
+    "hat": null,
+    "shroud": true
+  },
+  "scale": 0.98,
+  "voice": {
+    "actor": "pria"
+  },
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

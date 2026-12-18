@@ -1,0 +1,24 @@
+{
+  "id": "pak-guru",
+  "name": "Pak Guru",
+  "role": "guru",
+  "prompt": "Pak Guru, guru SMA berkemeja batik coklat, berkacamata, berkumis tipis, rambut hitam rapi",
+  "seed": 4,
+  "outfit": {
+    "skin": "#ebbb92",
+    "jacket": "#8a6a4a",
+    "pants": "#3b4a63",
+    "boots": "#2a2320",
+    "hat": "hair",
+    "hair": "#2a2320",
+    "batik": "#e6c68e",
+    "glasses": true,
+    "moustache": "#3a2a20",
+    "buttons": "#d9c7a3"
+  },
+  "scale": 1,
+  "voice": {
+    "actor": "bapak"
+  },
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

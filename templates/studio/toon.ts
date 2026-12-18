@@ -34,6 +34,12 @@ export type Outfit = {
   crown?: string;
   /** curly hair: the hair shape gets a ring of small black curls along its rim (BIMA's hero) */
   curly?: boolean;
+  /** long hair: a black mass behind the head and two long locks falling over the shoulders (Kuntilanak) */
+  longHair?: boolean;
+  /** two small fangs over the lower lip (Kuntilanak) */
+  fangs?: boolean;
+  /** a white burial shroud: the body is wrapped in cloth with ropes, the face shows through a window (Pocong) */
+  shroud?: boolean;
 };
 type P2 = [number, number];
 
@@ -247,8 +253,8 @@ const DEF_LIGHT = rad(-120);
 
 // ---------------- faces ----------------
 export type Expr = "neutral" | "stern" | "grin" | "laugh" | "whistle" | "nervous" | "shock" | "relief" | "relief_open" | "dazed"
-  | "pained" | "smile" | "smile_closed" | "lick" | "sheepish";
-type EyeK = "dot" | "small" | "lid" | "slit" | "happy" | "dash" | "squeeze" | "shock" | "shockHalf" | "spiral";
+  | "pained" | "smile" | "smile_closed" | "lick" | "sheepish" | "teror";
+type EyeK = "dot" | "small" | "lid" | "slit" | "happy" | "dash" | "squeeze" | "shock" | "shockHalf" | "spiral" | "hollow";
 type MouthK = "dash" | "frown" | "smirk" | "smile" | "smileWide" | "grin" | "laugh" | "o" | "O" | "wave" | "teeth" | "lick";
 /** eyes [back, front], brows [inner, outer] offsets in u (+ = down), mouth kind */
 const FACE: Record<Expr, { eye: [EyeK, EyeK]; brow: [number, number]; mouth: MouthK }> = {
@@ -267,6 +273,7 @@ const FACE: Record<Expr, { eye: [EyeK, EyeK]; brow: [number, number]; mouth: Mou
   smile_closed: { eye: ["happy", "happy"], brow: [0, -1], mouth: "smile" },
   lick: { eye: ["dot", "dot"], brow: [0, -1], mouth: "lick" },
   sheepish: { eye: ["slit", "slit"], brow: [-2, 2], mouth: "frown" },
+  teror: { eye: ["hollow", "hollow"], brow: [1, -2], mouth: "smile" },
 };
 const halfLid = (k: EyeK): EyeK => (k === "dot" || k === "small" ? "lid" : k === "lid" ? "slit" : k === "shock" ? "shockHalf" : k);
 const eyeKind = (k: EyeK, lid: number): EyeK =>
@@ -286,6 +293,12 @@ const eye = (p: Pen, kind: EyeK, x: number, ey: number, u: number, side: number,
     case "shock": case "shockHalf":
       p.ell(x, ey, 11 * u, 11 * u, WHITE, 2.6 * u); p.dot(lx - side * 1.5 * u, ey + 1.5 * u, 3 * u);
       if (kind === "shockHalf") { p.ell(x, ey, 11 * u, 11 * u, skin, 0, 180, 360); p.stroke([[x - 11 * u, ey], [x + 11 * u, ey]], 2.6 * u); }
+      break;
+    case "hollow":
+      // a bruised socket with a pinprick of pale light: the ghost's dead stare
+      p.ell(x, ey, 9.5 * u, 11 * u, mul(skin, [0.58, 0.44, 0.52]), 0);
+      p.ell(lx, ey + u, 3.4 * u, 4.8 * u, "#120b12", 0);
+      p.dot(lx, ey - 0.2 * u, 1.25 * u, "#efe4cf");
       break;
     default: {
       const s: P2[] = [];
@@ -327,7 +340,7 @@ const mouth = (p: Pen, kind: MouthK, mx: number, my: number, u: number, k = 1) =
 /** face v2 (front / 3-4). u = 1 % of the head path width W. Eyes 26u apart on the centre line, brows 20u up, mouth 20u
  *  down, everything slid toward the facing side. No blush, no catchlights. */
 const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing: number, look: number, lid: number, brim: boolean,
-  skin: string, moustache?: string, stout = false, glasses = false, beard?: string) => {
+  skin: string, moustache?: string, stout = false, glasses = false, beard?: string, fangs = false) => {
   const u = W / 100, F = FACE[expr], fx = cx + 7 * u * facing;
   const ex = (F.eye[0] === "shock" ? 12 : 13) * u, ey = cy;
   for (const side of [-1, 1]) {
@@ -349,6 +362,8 @@ const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing
     for (const s of [-1, 1]) p.stroke([[bc + s * 14 * u, cy + 33 * u], [bc + s * 19 * u, cy + 40 * u]], 1.3 * u, mul(beard, [0.62, 0.62, 0.7]));
   }
   mouth(p, F.mouth, mx, my, u);
+  if (fangs) for (const s of [-1, 1])
+    p.poly([[mx + s * 6 * u, my + 0.6 * u], [mx + s * 10 * u, my + 0.6 * u], [mx + s * 8 * u, my + 7 * u]], WHITE, 1.1 * u);
   if (moustache) for (const s of [-1, 1])
     taper(p, [mx + s * 1.5 * u, cy + 12.5 * u], [mx + s * (stout ? 19 : 15) * u, cy + (stout ? 10.5 : 15) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, moustache);
   if (glasses) {
@@ -548,14 +563,14 @@ const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number 
 };
 
 export type FrontOpts = {
-  phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "fall"; look?: number; blink?: boolean | number; lift?: number;
+  phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "duduk" | "fall"; look?: number; blink?: boolean | number; lift?: number;
   prop?: Prop; tilt?: number; headTilt?: number; wave?: number;
   /** two-arm gestures the script can ask for: shock = hands up, guard = hands in front of the chest,
    *  clasp = hands together at the waist, reach = both hands out in front, sweep = one arm across the tabletop,
    *  scold = left hand on the hip + right arm up and pointing at the culprit,
    *  offer = right hand hoisting a piece of goods up beside the head + left hand open toward the customer,
    *  signal = right arm thrust up high holding the phone to the sky, record = right hand holding the phone by the chin */
-  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold" | "offer" | "signal" | "record";
+  pose?: "shock" | "guard" | "clasp" | "reach" | "sweep" | "scold" | "offer" | "signal" | "record" | "haunt" | "bound";
   /** 0..1 extension for `sweep`: 0 = arm at the side, 1 = hand on the goods */
   reach?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
@@ -597,14 +612,21 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const tall = (1 + Bd.torso + Bd.legs) * HH, sole = 975;
   // body bob 5 % (march) / 3 % (stroll) of the height, lowest at contact (phase 0 and 0.5)
   const bob = mode === "march" ? 0.025 * tall * Math.cos(2 * two * phase) : mode === "stroll" ? 0.015 * tall * Math.cos(2 * two * phase) : 0;
-  const torsoBot = mode === "sit" ? sole - 0.2 * HH : sole - Bd.legs * HH + bob;
+  const torsoBot = mode === "duduk" ? sole - 0.94 * HH : mode === "sit" ? sole - 0.2 * HH : sole - Bd.legs * HH + bob;
   const chin = torsoBot - Bd.torso * HH, hc = chin - H.b, crown = hc - H.b, hipY = torsoBot - 0.12 * HH;
   const thick = thickAngle(light), ow = 5 * u;
   const legCol = mix(o.pants, INK, 0.55), armCol = mix(o.jacket, INK, 0.5), footCol = o.boots;
   const legW = 5.8 * u, footW = 7.5 * u;
   // ---- legs + feet (not rotated) ----
   p.rot = null;
-  if (mode === "sit") {
+  if (mode === "duduk") {
+    // seated on the sofa: hips at seat height, knees forward, both feet planted on the floor
+    for (const side of [-1, 1]) {
+      const h: P2 = [300 + side * 14 * u, hipY], k: P2 = [300 + side * 40 * u, hipY + 0.44 * HH], f: P2 = [300 + side * 30 * u, sole - 8 * u];
+      p.stroke(curve(h, k, f), legW, legCol);
+      footStroke(p, [f[0] - side * 4 * u, f[1]], [f[0] + side * 13 * u, f[1] - 4 * u], footW, footCol);
+    }
+  } else if (mode === "sit") {
     for (const side of [-1, 1]) {
       const h: P2 = [300 + side * 15 * u, hipY], k: P2 = [300 + side * 36 * u, hipY + 0.2 * HH], f: P2 = [300 + side * 44 * u, sole - 8 * u];
       p.stroke(curve(h, k, f), legW, legCol);
@@ -656,7 +678,14 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const rifle = !!o.rifle && (mode === "march" || mode === "stand" || mode === "stroll");
   type Arm = { pts: [P2, P2, P2]; front: boolean };
   const arms: Arm[] = [];
-  if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
+  if (mode === "duduk") {
+    // hands resting on the knees, elbows tucked in (a long dress or the burial shroud hides them entirely)
+    if (!o.dress && !o.shroud) for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (1.06 * T.a + 6 * u), S[1] + 0.46 * HH], [tcx + side * (0.88 * T.a), torsoBot + 0.2 * HH]], front: true });
+    }
+  }
+  else if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
   else if (mode === "fall") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.15 * T.a + 12 * u), sh(side)[1] - 0.25 * HH], [tcx + side * (1.3 * T.a + 24 * u), sh(side)[1] - 0.68 * HH]], front: false });
   else if (pose === "shock") {
     // both arms thrown up and out: the beat where something just went wrong
@@ -714,6 +743,19 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     arms.push({ pts: hang(-1, 0), front: false });
     const S = sh(1);
     arms.push({ pts: [S, [tcx + 1.06 * T.a + 8 * u, S[1] + 0.48 * HH], [tcx + 0.62 * T.a + 3 * u * wv, chin + 0.42 * HH + 3 * u * wv]], front: true });
+  } else if (pose === "haunt") {
+    // the ghost reaches forward with both hands, wrists hanging (wave drifts them)
+    const wv = wave ?? 0;
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (1.04 * T.a + 6 * u), S[1] + 0.04 * HH], [tcx + side * 0.5 * T.a + 3 * u * wv, S[1] + 0.56 * HH + 5 * u * wv]], front: true });
+    }
+  } else if (pose === "bound") {
+    // arms pinned inside the shroud, straight down the sides
+    for (const side of [-1, 1]) {
+      const S = sh(side);
+      arms.push({ pts: [S, [tcx + side * (0.98 * T.a + 2 * u), S[1] + 0.5 * HH], [tcx + side * (0.9 * T.a + 2 * u), torsoBot + 0.04 * HH]], front: false });
+    }
   }
   else {
     arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
@@ -748,7 +790,26 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   }
   for (const a of arms) if (!a.front && !dress) drawArm(a);
   // torso / dress: shaded fill -> clothing clipped to it -> thick-thin ink ring
-  if (dress) {
+  if (o.shroud) {
+    // the burial shroud: one long cloth sack from the chin to the floor, tied at neck, waist and ankles
+    const cloth = o.jacket, topY = chin + 0.16 * HH, botY = sole - 0.02 * HH;
+    const sp: P2[] = [
+      [300 - 0.66 * T.a, topY], [300 - 0.94 * T.a, torsoBot], [300 - 1.06 * T.a, botY - 0.24 * HH],
+      [300 - 0.9 * T.a, botY], [300 - 0.3 * T.a, botY + 3 * u], [300 + 0.3 * T.a, botY + 3 * u], [300 + 0.9 * T.a, botY],
+      [300 + 1.06 * T.a, botY - 0.24 * HH], [300 + 0.94 * T.a, torsoBot], [300 + 0.66 * T.a, topY],
+    ];
+    p.gradFill(sp, cloth, mul(cloth, SH_CLOTH), light);
+    p.inkRing(sp, ow, thick);
+    // folds: a few soft creases down the cloth, then the three ropes with their knots
+    for (const s of [-1, 1]) p.stroke([[300 + s * 0.45 * T.a, topY + 0.1 * HH], [300 + s * 0.62 * T.a, botY - 0.2 * HH]], 2.2 * u, mul(cloth, [0.8, 0.8, 0.86]));
+    const rope = "#b99a6a";
+    for (const [y, w] of [[topY + 0.05 * HH, 0.7], [torsoBot, 0.96], [botY - 0.1 * HH, 1.02]] as const) {
+      p.band([[300 - w * T.a, y], [300 + w * T.a, y]], rope, 4.2 * u, 1.4 * u);
+      p.ell(300, y, 6 * u, 4.2 * u, null, 2.2 * u, 0, 360, -12);
+      p.band([[300, y + 2 * u], [300 - 7 * u, y + 12 * u]], rope, 3.4 * u, 1.2 * u, "round");
+      p.band([[300, y + 2 * u], [300 + 7 * u, y + 12 * u]], rope, 3.4 * u, 1.2 * u, "round");
+    }
+  } else if (dress) {
     const D: Blob = { a: 0.5 * W * 0.98, b: 0.5 * ((sole - 0.35 * HH) - (chin - 0.2 * HH)), nTop: 2.0, nBot: 3.0, egg: 0.35, asym: 0.03 * facing, rot: 0, noise: 0.006, seed: seed + 9 };
     const dp = blobPts(300, sole - 0.35 * HH - D.b, D);
     p.gradFill(dp, o.dress!, mul(o.dress!, SH_CLOTH), light);
@@ -841,12 +902,58 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const Ah = A + headTilt, [cpx, cpy] = rotAbout([300, chin], rad(A), [300, hipY]);
   p.rot = Ah ? [rad(Ah), 300, chin, cpx - 300, cpy - chin] : null;
   hatBehind(p, o, H, 300, hc, light, thick, ow, false);
-  const hp = blobPts(300, hc, H);
-  p.shadedFill(hp, skin, mul(skin, SH_SKIN), light, H.a);
-  p.inkRing(hp, ow, thick);
-  hatOn(p, o, hp, H, 300, hc, light, seed, facing, false);
-  const brim = !!o.hat && o.hat !== "hair" && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "peci";
-  faceFront(p, 300, hc, W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", !!o.glasses, o.beard);
+  if (o.shroud) {
+    // the hood: cloth gathered over the crown, the face showing through a window, a knot on top
+    const cloth = o.jacket;
+    // the neck of the shroud, so the hood is sewn onto the body instead of floating above it
+    p.poly([
+      [300 - 0.5 * H.a, hc + 0.4 * H.b], [300 + 0.5 * H.a, hc + 0.4 * H.b],
+      [300 + 0.62 * H.a, chin + 0.4 * HH], [300 - 0.62 * H.a, chin + 0.4 * HH],
+    ], cloth, 2.2 * u);
+    const hood = blobPts(300, hc, { ...H, a: H.a * 1.14, b: H.b * 1.1, asym: 0, seed: H.seed + 8 });
+    p.shadedFill(hood, cloth, mul(cloth, SH_CLOTH), light, H.a * 1.14);
+    p.inkRing(hood, ow, thick);
+    const fy = hc + 0.1 * H.b;
+    const fw = blobPts(300, fy, { ...H, a: H.a * 0.6, b: H.b * 0.68, asym: 0, seed: H.seed });
+    p.shadedFill(fw, skin, mul(skin, SH_SKIN), light, H.a * 0.6);
+    p.inkRing(fw, ow * 0.55, thick * 0.7);
+    faceFront(p, 300, fy, W * 0.62, expr, facing, look, lid, false, skin, undefined, false, false, undefined, o.fangs);
+    // folds of cloth pulled back from the face window
+    for (const s of [-1, 1]) {
+      p.stroke([[300 + s * H.a * 0.62, hc - H.b * 0.3], [300 + s * H.a * 0.98, hc - H.b * 0.62]], 1.8 * u, mul(cloth, [0.82, 0.82, 0.88]));
+      p.stroke([[300 + s * H.a * 0.6, hc + H.b * 0.5], [300 + s * H.a * 1.02, hc + H.b * 0.72]], 1.8 * u, mul(cloth, [0.82, 0.82, 0.88]));
+    }
+    // the knot: two cloth ears and a tie band, not a bottle cap
+    p.poly([[300 - 7 * u, crown + 5 * u], [300 + 7 * u, crown + 5 * u], [300 + 15 * u, crown - 13 * u], [300 + 2 * u, crown - 5 * u]], cloth, 1.8 * u);
+    p.poly([[300 - 7 * u, crown + 5 * u], [300 + 7 * u, crown + 5 * u], [300 - 15 * u, crown - 13 * u], [300 - 2 * u, crown - 5 * u]], cloth, 1.8 * u);
+    p.band([[300 - 8 * u, crown + 3 * u], [300 + 8 * u, crown + 3 * u]], mul(cloth, [0.84, 0.84, 0.9]), 2.6 * u, 0.8 * u);
+  } else {
+    if (o.longHair) {
+      // a black mass around the head and two long locks falling over the shoulders (Kuntilanak)
+      const hairCol = o.hair ?? "#1b181a";
+      const hb = blobPts(300, hc, { ...H, a: H.a * 1.18, b: H.b * 1.1, asym: 0, seed: H.seed + 5 });
+      p.shadedFill(hb, hairCol, mul(hairCol, SH_CLOTH), light, H.a * 1.18);
+      p.inkRing(hb, ow * 0.8, thick);
+      for (const s of [-1, 1]) {
+        const x0 = 300 + s * H.a * 0.84;
+        const lock: P2[] = [
+          [x0, hc - H.b * 0.1], [x0 + s * H.a * 0.26, hc + H.b * 0.9], [x0 + s * H.a * 0.18, torsoBot + 0.42 * HH],
+          [x0 + s * H.a * 0.02, torsoBot + 0.36 * HH], [x0 - s * H.a * 0.08, hc + H.b * 0.7],
+        ];
+        p.poly(lock, hairCol, 2.4 * u);
+      }
+    }
+    const hp = blobPts(300, hc, H);
+    p.shadedFill(hp, skin, mul(skin, SH_SKIN), light, H.a);
+    p.inkRing(hp, ow, thick);
+    hatOn(p, o, hp, H, 300, hc, light, seed, facing, false);
+    const brim = !!o.hat && o.hat !== "hair" && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "peci";
+    faceFront(p, 300, hc, W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", !!o.glasses, o.beard, o.fangs);
+    if (o.longHair) {
+      const hairCol = o.hair ?? "#1b181a";
+      for (const s of [-1, 1]) p.stroke([[300 + s * H.a * 0.86, hc - H.b * 0.5], [300 + s * H.a * 0.7, hc + H.b * 0.15]], 4.6 * u, hairCol);
+    }
+  }
   p.rot = null;
 };
 

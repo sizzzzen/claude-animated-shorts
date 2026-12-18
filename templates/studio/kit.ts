@@ -640,3 +640,88 @@ export const tongSampah = (b: Batch, x: number, y: number, z: number, M: Mats) =
   b.add(new THREE.CylinderGeometry(0.24, 0.2, 0.66, 12), lid, new THREE.Matrix4().makeTranslation(x, y + 0.33, z));
   b.add(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 12), M.dark, new THREE.Matrix4().makeTranslation(x, y + 0.7, z));
 };
+
+// ---------------- the teacher room: whiteboard, desk, sofa, trophy cabinet ----------------
+/** a whiteboard facing +z with a marker tray and a few lesson scribbles */
+export const papanTulis = (b: Batch, x: number, y: number, z: number, w: number, h: number, M: Mats) => {
+  const frame = lam("sBoardFrame", () => ({ color: "#9b8f7a" }));
+  const board = lam("sBoardWhite", () => ({ color: "#f2efe4" }));
+  const ink = lam("sBoardInk", () => ({ color: "#5a6f86" }));
+  const red = lam("sBoardRed", () => ({ color: "#b9463c" }));
+  box(b, frame, x - w / 2 - 0.05, x + w / 2 + 0.05, y - 0.05, y + h + 0.05, z - 0.04, z + 0.04, 0);
+  box(b, board, x - w / 2, x + w / 2, y, y + h, z + 0.04, z + 0.07, 0);
+  box(b, frame, x - w / 2, x + w / 2, y - 0.1, y - 0.05, z, z + 0.16, 0);
+  // the lesson: a date, a few lines, an underline and a circled mark
+  for (let i = 0; i < 4; i++) {
+    const ww = i === 1 ? 1.7 : 1.0 + (i % 2) * 0.55;
+    box(b, ink, x - w / 2 + 0.2, x - w / 2 + 0.2 + ww, y + h - 0.24 - i * 0.19, y + h - 0.21 - i * 0.19, z + 0.075, z + 0.085, 0);
+  }
+  box(b, red, x + w / 2 - 0.95, x + w / 2 - 0.25, y + 0.2, y + 0.23, z + 0.075, z + 0.085, 0);
+  box(b, red, x + w / 2 - 0.85, x + w / 2 - 0.35, y + 0.33, y + 0.36, z + 0.075, z + 0.085, 0);
+  void M;
+};
+
+/** the teacher's desk: a wide top, four legs, a drawer pedestal, papers and a mug */
+export const mejaGuru = (b: Batch, x: number, z: number, w: number, d: number, M: Mats) => {
+  box(b, M.plank, x - w / 2, x + w / 2, 0.74, 0.8, z - d / 2, z + d / 2, 1);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    box(b, M.wood, x + sx * (w / 2 - 0.08) - 0.04, x + sx * (w / 2 - 0.08) + 0.04, 0, 0.74, z + sz * (d / 2 - 0.08) - 0.04, z + sz * (d / 2 - 0.08) + 0.04, 0);
+  box(b, M.wood, x + w / 2 - 0.52, x + w / 2 - 0.08, 0.2, 0.74, z - d / 2 + 0.06, z + d / 2 - 0.06, 1);
+  for (const y of [0.38, 0.58]) box(b, M.plank, x + w / 2 - 0.48, x + w / 2 - 0.12, y, y + 0.03, z + d / 2 - 0.02, z + d / 2 + 0.02, 0);
+  // papers and a mug on the top
+  box(b, M.clothWhite, x - w / 2 + 0.16, x - w / 2 + 0.68, 0.8, 0.83, z - 0.22, z + 0.02, 0);
+  box(b, M.clothWhite, x - w / 2 + 0.2, x - w / 2 + 0.62, 0.83, 0.85, z - 0.18, z - 0.02, 0);
+  b.add(new THREE.CylinderGeometry(0.06, 0.05, 0.13, 10), lam("sMug", () => ({ color: "#d9d2c2" })), new THREE.Matrix4().makeTranslation(x + 0.35, 0.865, z + 0.12));
+};
+
+/** a plain wooden chair */
+export const kursi = (b: Batch, x: number, z: number, M: Mats) => {
+  box(b, M.wood, x - 0.24, x + 0.24, 0.42, 0.47, z - 0.22, z + 0.22, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    box(b, M.wood, x + sx * 0.2 - 0.03, x + sx * 0.2 + 0.03, 0, 0.42, z + sz * 0.18 - 0.03, z + sz * 0.18 + 0.03, 0);
+  box(b, M.wood, x - 0.24, x + 0.24, 0.47, 1.0, z + 0.14, z + 0.2, 0);
+};
+
+/** the parents' sofa against the back wall: seat top at 0.46 m so a seated actor's hips line up */
+export const sofa = (b: Batch, x: number, z: number, w: number, M: Mats) => {
+  const fab = lam("sSofa", () => ({ color: "#7a4a42" }));
+  const seat = lam("sSofaSeat", () => ({ color: "#8f5a50" }));
+  const cush = lam("sSofaCush", () => ({ color: "#9c655a" }));
+  const d = 0.82;
+  box(b, fab, x - w / 2, x + w / 2, 0.02, 0.34, z - d / 2, z + d / 2, 0);
+  box(b, seat, x - w / 2 + 0.08, x - 0.02, 0.34, 0.46, z - d / 2 + 0.06, z + d / 2, 0);
+  box(b, seat, x + 0.02, x + w / 2 - 0.08, 0.34, 0.46, z - d / 2 + 0.06, z + d / 2, 0);
+  box(b, fab, x - w / 2, x + w / 2, 0.46, 1.08, z - d / 2, z - d / 2 + 0.2, 0);
+  for (const s of [-1, 1])
+    box(b, fab, x + s * (w / 2 - 0.12) - 0.12, x + s * (w / 2 - 0.12) + 0.12, 0.46, 0.78, z - d / 2, z + d / 2 - 0.05, 0);
+  // two seat cushions and two back cushions, so the sofa reads even in a tight two-shot
+  for (const s of [-1, 1]) {
+    box(b, cush, x + s * 0.53 - 0.44, x + s * 0.53 + 0.44, 0.46, 0.5, z - d / 2 + 0.14, z + d / 2 - 0.06, 0);
+    box(b, cush, x + s * 0.53 - 0.42, x + s * 0.53 + 0.42, 0.56, 0.96, z - d / 2 + 0.05, z - d / 2 + 0.16, 0);
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    box(b, M.wood, x + sx * (w / 2 - 0.14) - 0.05, x + sx * (w / 2 - 0.14) + 0.05, 0, 0.08, z + sz * (d / 2 - 0.12) - 0.05, z + sz * (d / 2 - 0.12) + 0.05, 0);
+};
+
+/** a trophy cabinet against the back wall: open shelves of gold cups behind a glass front */
+export const lemariTrofi = (b: Batch, x: number, z: number, w: number, h: number, M: Mats) => {
+  const gold = lam("sTrophy", () => ({ color: "#d9a441" }));
+  const glass = lam("sTrophyGlass", () => ({ color: "#d7e8ec", transparent: true, opacity: 0.22 }));
+  const back = lam("sTrophyBack", () => ({ color: "#6d5a48" }));
+  // carcass: back, top, bottom, sides
+  box(b, back, x - w / 2, x + w / 2, 0.05, h, z - 0.22, z - 0.2, 1);
+  box(b, M.wood, x - w / 2, x + w / 2, h - 0.06, h, z - 0.22, z + 0.18, 0);
+  box(b, M.wood, x - w / 2, x + w / 2, 0, 0.12, z - 0.22, z + 0.18, 0);
+  for (const s of [-1, 1]) box(b, M.wood, x + s * (w / 2 - 0.03) - 0.03, x + s * (w / 2 - 0.03) + 0.03, 0, h, z - 0.22, z + 0.18, 1);
+  for (const y of [0.48, 0.92, 1.36]) {
+    box(b, M.plank, x - w / 2 + 0.06, x + w / 2 - 0.06, y, y + 0.035, z - 0.2, z + 0.12, 0);
+    for (let i = 0; i < 3; i++) {
+      const tx = x - w / 2 + 0.18 + i * (w - 0.36) / 2;
+      b.add(new THREE.CylinderGeometry(0.03, 0.055, 0.17, 8), gold, new THREE.Matrix4().makeTranslation(tx, y + 0.12, z - 0.04));
+      b.add(new THREE.SphereGeometry(0.035, 8, 6), gold, new THREE.Matrix4().makeTranslation(tx, y + 0.22, z - 0.04));
+    }
+  }
+  // glass doors, slightly proud of the frame
+  box(b, glass, x - w / 2 + 0.06, x + w / 2 - 0.06, 0.12, h - 0.06, z + 0.14, z + 0.15, 0);
+  box(b, M.wood, x - 0.012, x + 0.012, 0.12, h - 0.06, z + 0.12, z + 0.17, 0);
+};

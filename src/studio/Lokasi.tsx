@@ -11,6 +11,7 @@ const KINDS: { id: LocKind; label: string }[] = [
   { id: "kamar", label: "kamar tidur" },
   { id: "gang", label: "gang komplek" },
   { id: "sekolah", label: "sekolah / gerbang" },
+  { id: "ruangguru", label: "ruang guru" },
 ];
 import { idFor, parseLocation } from "./parse";
 import type { Library } from "./api";
@@ -127,7 +128,7 @@ export const Lokasi: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
               <button key={l.id} className={`item${draft?.id === l.id ? " on" : ""}`}
                 onClick={() => { const c = { ...l, props: { ...l.props } }; setDraft(c); setShown({ loc: c, actorId }); setMsg(""); setErr(""); }}>
                 <span className={`thumb${l.waktu === "pagi" ? " pagi" : ""}`} style={{ alignItems: "center", fontSize: 15, fontWeight: 700, color: "#4a2f18" }}>
-                  {l.kind === "pasar" ? "P" : "S"}
+                  {l.kind === "pasar" ? "P" : l.kind === "ruangguru" ? "R" : "S"}
                 </span>
                 <span>
                   <span className="nm">{l.name}</span>
@@ -198,13 +199,13 @@ export const Lokasi: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                         onChange={(e) => { touch(); setFlag({ warung: e.target.checked }); }} /> warung
                     </label>
                   )}
-                  {draft.kind !== "kamar" && (
+                  {draft.kind !== "kamar" && draft.kind !== "ruangguru" && (
                     <label className="chip" style={{ cursor: "pointer" }}>
                       <input type="checkbox" checked={draft.props.bendera}
                         onChange={(e) => { touch(); setFlag({ bendera: e.target.checked }); }} /> bendera
                     </label>
                   )}
-                  {(draft.kind === "sawah" || draft.kind === "kamar") && (
+                  {(draft.kind === "sawah" || draft.kind === "kamar" || draft.kind === "ruangguru") && (
                     <label className="chip" style={{ cursor: "pointer" }}>
                       <input type="checkbox" checked={draft.props.jam !== false}
                         onChange={(e) => { touch(); setFlag({ jam: e.target.checked }); }} /> jam dinding
@@ -216,10 +217,20 @@ export const Lokasi: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                         onChange={(e) => { touch(); setFlag({ papan: e.target.checked }); }} /> papan nama
                     </label>
                   )}
+                  {draft.kind === "ruangguru" && (<>
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.papanTulis !== false}
+                        onChange={(e) => { touch(); setFlag({ papanTulis: e.target.checked }); }} /> papan tulis
+                    </label>
+                    <label className="chip" style={{ cursor: "pointer" }}>
+                      <input type="checkbox" checked={draft.props.sofa !== false}
+                        onChange={(e) => { touch(); setFlag({ sofa: e.target.checked }); }} /> sofa
+                    </label>
+                  </>)}
                 </div>
 
                 <div className="grid2" style={{ marginTop: 14 }}>
-                  {draft.kind !== "kamar" && draft.kind !== "pasar" && (
+                  {draft.kind !== "kamar" && draft.kind !== "pasar" && draft.kind !== "ruangguru" && (
                     <Field label={`${draft.kind === "gang" ? "Rumah di gang" : draft.kind === "sekolah" ? "Rumah warga" : "Rumah panggung"} · ${draft.props.rumah}`}>
                       <input type="range" min={0} max={draft.kind === "gang" ? 9 : 4} step={1} value={draft.props.rumah}
                         onChange={(e) => { touch(); setFlag({ rumah: Number(e.target.value) }); }} />

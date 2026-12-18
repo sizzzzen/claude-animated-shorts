@@ -203,6 +203,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
   const patchSceneFx = (i: number, fi: number, p: Partial<SceneFx>) =>
     patchScene(i, { fx: (scenes[i].fx ?? []).map((f, j) => (j === fi ? { ...f, ...p } : f)) });
   const addSceneFx = (i: number) => patchScene(i, { fx: [...(scenes[i].fx ?? []), { kind: "ciprat", at: 0.5, side: 1 }] });
+  const addPoofFx = (i: number) => patchScene(i, { fx: [...(scenes[i].fx ?? []), { kind: "poof", at: 1.2 }] });
   const dropSceneFx = (i: number, fi: number) => patchScene(i, { fx: (scenes[i].fx ?? []).filter((_, j) => j !== fi) });
 
   const parse = () => {
@@ -242,7 +243,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
         ...(typeof c.leave === "number" && Number.isFinite(c.leave) ? { leave: c.leave } : {}),
         ...(c.prop ? { prop: c.prop } : {}),
       })),
-      ...(s.fx?.length ? { fx: s.fx.map((f) => ({ kind: f.kind, at: Number(f.at) || 0, side: f.side ?? 1 })) } : {}),
+      ...(s.fx?.length ? { fx: s.fx.map((f) => ({ kind: f.kind, at: Number(f.at) || 0, ...(f.side !== undefined ? { side: f.side } : {}), ...(f.x !== undefined ? { x: f.x } : {}), ...(f.z !== undefined ? { z: f.z } : {}) })) } : {}),
       ...(s.note?.trim() ? { note: s.note.trim() } : {}),
     })) : null;
     const total = cleanScenes ? Math.round(cleanScenes.reduce((a, s) => a + s.seconds, 0) * 10) / 10 : draft.seconds;
@@ -420,6 +421,7 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                           <option value="">bawaan set</option>
                           <option value="jam">jam dinding</option>
                           <option value="gerbang">gerbang</option>
+                          <option value="sofa">sofa</option>
                         </select>
                       )}
                       <select value={sc.focusCharacterId ?? ""} title="karakter yang diikuti kamera"
@@ -470,17 +472,32 @@ export const Naskah: React.FC<{ lib: Library; reload: () => Promise<void> }> = (
                       <div className="row wrap">
                         <button className="btn sm" onClick={() => addSceneCast(si)} disabled={!lib.characters.length}>Tambah pemain adegan</button>
                         <button className="btn sm" onClick={() => addSceneFx(si)}>Tambah efek ciprat air</button>
+                        <button className="btn sm" onClick={() => addPoofFx(si)}>Tambah asap hantu</button>
                       </div>
                       {(sc.fx ?? []).map((f, fi) => (
                         <div className="castline" key={fi} style={{ marginTop: 6 }}>
-                          <span className="lbl">ciprat air pada</span>
+                          <span className="lbl">{f.kind === "poof" ? "asap pada" : "ciprat air pada"}</span>
                           <input type="number" step={0.1} min={0} value={f.at} style={{ width: 62 }} title="detik (lokal adegan)"
                             onChange={(e) => patchSceneFx(si, fi, { at: Number(e.target.value) })} />
-                          <span className="lbl">detik · dari</span>
-                          <select value={f.side ?? 1} title="arah cipratan" onChange={(e) => patchSceneFx(si, fi, { side: Number(e.target.value) as 1 | -1 })}>
-                            <option value={1}>kanan</option>
-                            <option value={-1}>kiri</option>
-                          </select>
+                          <span className="lbl">detik</span>
+                          {f.kind === "ciprat" ? (
+                            <>
+                              <span className="lbl">· dari</span>
+                              <select value={f.side ?? 1} title="arah cipratan" onChange={(e) => patchSceneFx(si, fi, { side: Number(e.target.value) as 1 | -1 })}>
+                                <option value={1}>kanan</option>
+                                <option value={-1}>kiri</option>
+                              </select>
+                            </>
+                          ) : (
+                            <>
+                              <span className="lbl">x</span>
+                              <input className="x" type="number" step={0.1} value={f.x ?? 0} title="posisi x asap"
+                                onChange={(e) => patchSceneFx(si, fi, { x: Number(e.target.value) })} />
+                              <span className="lbl">z</span>
+                              <input className="x" type="number" step={0.1} value={f.z ?? -2} title="posisi z asap"
+                                onChange={(e) => patchSceneFx(si, fi, { z: Number(e.target.value) })} />
+                            </>
+                          )}
                           <button className="btn rm danger" onClick={() => dropSceneFx(si, fi)} title="hapus efek">×</button>
                         </div>
                       ))}

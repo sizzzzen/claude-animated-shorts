@@ -1,0 +1,23 @@
+{
+  "id": "rian",
+  "name": "Rian",
+  "role": "pelajar",
+  "prompt": "Rian, pelajar SMA dengan seragam putih abu-abu, rambut hitam keriting, dan tas ransel",
+  "seed": 6,
+  "outfit": {
+    "skin": "#d8a47f",
+    "jacket": "#efece5",
+    "pants": "#8e9199",
+    "boots": "#2a2320",
+    "hat": "hair",
+    "hair": "#1b181a",
+    "buttons": "#3a3f4a",
+    "curly": true,
+    "shorts": false
+  },
+  "scale": 0.95,
+  "voice": {
+    "actor": "anak"
+  },
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

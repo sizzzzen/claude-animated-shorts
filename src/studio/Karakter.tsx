@@ -571,6 +571,21 @@ export const Karakter: React.FC<{ lib: Library; reload: () => Promise<void> }> =
                     rambut keriting
                   </label>
                   <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.longHair}
+                      onChange={(e) => { touch(); setOut({ longHair: e.target.checked ? true : undefined, hat: e.target.checked ? "hair" : draft.outfit.hat }); }} />
+                    rambut panjang
+                  </label>
+                  <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.fangs}
+                      onChange={(e) => { touch(); setOut({ fangs: e.target.checked ? true : undefined }); }} />
+                    taring
+                  </label>
+                  <label className="chip" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" checked={!!draft.outfit.shroud}
+                      onChange={(e) => { touch(); setOut({ shroud: e.target.checked ? true : undefined, hat: e.target.checked ? null : draft.outfit.hat }); }} />
+                    kain kafan (pocong)
+                  </label>
+                  <label className="chip" style={{ cursor: "pointer" }}>
                     <input type="checkbox" checked={!!draft.outfit.apron}
                       onChange={(e) => { touch(); setOut({ apron: e.target.checked ? draft.outfit.apron ?? "#e8d6b3" : undefined }); }} />
                     celemek

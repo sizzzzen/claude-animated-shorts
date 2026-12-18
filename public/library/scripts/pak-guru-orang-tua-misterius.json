@@ -1,0 +1,403 @@
+{
+  "id": "pak-guru-orang-tua-misterius",
+  "title": "PAK GURU — ORANG TUA MISTERIUS!",
+  "prompt": "Cerita 6 adegan, total 42 detik. Pagi di gerbang SMA, Rian berlari telat (4,6 detik). Di ruang guru Pak Guru memarahinya, Rian malah menantang: beneran, Pak, Bapak berani? (8,8 detik). Pak Guru sombong, tidak takut siapa pun, menyuruh Rian memanggil orang tuanya besok (7,2 detik). Besoknya Pak Guru sudah siap menghadapi mereka (7 detik). Rian mempersilakan duduk, lalu kamera zoom ke sofa: ternyata orang tua Rian Kuntilanak dan Pocong (8,4 detik). Pak Guru meminta maaf, Rian minta izin telat lagi besok, frame beku (6 detik).",
+  "locationId": "ruang-guru",
+  "cast": [
+    {
+      "characterId": "pak-guru",
+      "action": "marah",
+      "actions": [
+        "berdiri",
+        "marah",
+        "marah",
+        "marah",
+        "kaget",
+        "takut"
+      ],
+      "at": [
+        -0.9,
+        -0.2
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "rian",
+      "action": "berlari",
+      "actions": [
+        "berlari",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "berdiri",
+        "usil"
+      ],
+      "at": [
+        0.55,
+        0.3
+      ],
+      "facing": -1
+    },
+    {
+      "characterId": "kuntilanak",
+      "action": "duduk",
+      "actions": [
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk"
+      ],
+      "at": [
+        0.5,
+        -2.45
+      ],
+      "facing": 1
+    },
+    {
+      "characterId": "pocong",
+      "action": "duduk",
+      "actions": [
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk",
+        "duduk"
+      ],
+      "at": [
+        1.35,
+        -2.45
+      ],
+      "facing": 1
+    }
+  ],
+  "scenes": [
+    {
+      "id": "adegan-1",
+      "title": "Gerbang sekolah — telat lagi",
+      "locationId": "sma-nusantara",
+      "seconds": 4.6,
+      "camera": "depan",
+      "focusCharacterId": "rian",
+      "cast": [
+        {
+          "characterId": "rian",
+          "action": "berlari",
+          "at": [
+            0,
+            0.6
+          ],
+          "to": [
+            0,
+            4
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Rian berlari masuk halaman sekolah, tas di punggung, gerbang SMA di belakangnya. Kamera depan mundur mengikutinya."
+    },
+    {
+      "id": "adegan-2",
+      "title": "Ruang guru — dimarahi",
+      "locationId": "ruang-guru",
+      "seconds": 8.8,
+      "camera": "auto",
+      "focusCharacterId": "pak-guru",
+      "cast": [
+        {
+          "characterId": "pak-guru",
+          "action": "marah",
+          "at": [
+            -0.9,
+            -0.2
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "rian",
+          "action": "berdiri",
+          "at": [
+            0.55,
+            0.3
+          ],
+          "facing": -1
+        }
+      ],
+      "note": "Pak Guru berdiri di depan meja, menunjuk-nunjuk. Rian berdiri santai di seberang, belum takut."
+    },
+    {
+      "id": "adegan-3",
+      "title": "Ruang guru — Bapak berani?",
+      "locationId": "ruang-guru",
+      "seconds": 7.2,
+      "camera": "auto",
+      "focusCharacterId": "pak-guru",
+      "cast": [
+        {
+          "characterId": "pak-guru",
+          "action": "marah",
+          "at": [
+            -0.9,
+            -0.2
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "rian",
+          "action": "berdiri",
+          "at": [
+            0.55,
+            0.3
+          ],
+          "facing": -1
+        }
+      ],
+      "note": "Pak Guru membanggakan diri, tidak takut pejabat atau aparat. Rian menyanggupi memanggil orang tuanya besok."
+    },
+    {
+      "id": "adegan-4",
+      "title": "Besok — Pak Guru sudah siap",
+      "locationId": "ruang-guru",
+      "seconds": 7,
+      "camera": "lebar",
+      "focusCharacterId": "pak-guru",
+      "cast": [
+        {
+          "characterId": "pak-guru",
+          "action": "marah",
+          "at": [
+            -0.9,
+            -0.2
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "rian",
+          "action": "berdiri",
+          "at": [
+            0.55,
+            0.3
+          ],
+          "facing": -1
+        }
+      ],
+      "note": "Wide shot ruang guru: sofa di kanan masih kosong. Pak Guru berdiri gagah, Rian tenang."
+    },
+    {
+      "id": "adegan-5",
+      "title": "Reveal — orang tua Rian",
+      "locationId": "ruang-guru",
+      "seconds": 8.4,
+      "camera": "zoom",
+      "focusObject": "sofa",
+      "focusCharacterId": "kuntilanak",
+      "cast": [
+        {
+          "characterId": "pak-guru",
+          "action": "kaget",
+          "at": [
+            -1.05,
+            0.15
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "rian",
+          "action": "berdiri",
+          "at": [
+            -0.45,
+            0.45
+          ],
+          "facing": -1
+        },
+        {
+          "characterId": "kuntilanak",
+          "action": "duduk",
+          "at": [
+            0.5,
+            -2.45
+          ],
+          "facing": 1,
+          "enter": 1.1
+        },
+        {
+          "characterId": "pocong",
+          "action": "duduk",
+          "at": [
+            1.35,
+            -2.45
+          ],
+          "facing": 1,
+          "enter": 1.1
+        }
+      ],
+      "fx": [
+        {
+          "kind": "poof",
+          "at": 1.1,
+          "x": 0.9,
+          "z": -1.95
+        }
+      ],
+      "note": "Kamera mendorong ke sofa. Dua tamu muncul dalam asap: Kuntilanak dan Pocong duduk sopan. Pak Guru kaget setengah mati."
+    },
+    {
+      "id": "adegan-6",
+      "title": "Maaf, Pak Guru — frame beku",
+      "locationId": "ruang-guru",
+      "seconds": 6,
+      "camera": "sedang",
+      "focusCharacterId": "pak-guru",
+      "cast": [
+        {
+          "characterId": "pak-guru",
+          "action": "takut",
+          "at": [
+            -0.9,
+            0.35
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "rian",
+          "action": "usil",
+          "at": [
+            0,
+            0.55
+          ],
+          "facing": -1
+        },
+        {
+          "characterId": "kuntilanak",
+          "action": "duduk",
+          "at": [
+            0.5,
+            -2.45
+          ],
+          "facing": 1
+        },
+        {
+          "characterId": "pocong",
+          "action": "duduk",
+          "at": [
+            1.35,
+            -2.45
+          ],
+          "facing": 1
+        }
+      ],
+      "note": "Pak Guru meminta maaf sambil gemetar. Rian menyeringai dan minta izin telat lagi besok. Frame beku di wajah Pak Guru."
+    }
+  ],
+  "freezeAt": 41.2,
+  "twist": {
+    "characterId": "pak-guru",
+    "action": "takut",
+    "at": 35
+  },
+  "dialog": [
+    {
+      "characterId": "rian",
+      "at": 0.6,
+      "text": "Aduh, telat lagi! Pak Guru pasti sudah siap-siap marah.",
+      "tone": "biasa",
+      "dur": 3.83
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 5,
+      "text": "Terlambat lagi?! Sudah Bapak bilang, masuk kelas sebelum bel!",
+      "tone": "kesal",
+      "dur": 2.46
+    },
+    {
+      "characterId": "rian",
+      "at": 9.9,
+      "text": "Beneran, Pak? Bapak berani?",
+      "tone": "biasa",
+      "dur": 1.09
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 12.3,
+      "text": "Kamu mengancam saya?",
+      "tone": "kesal",
+      "dur": 0.83
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 14,
+      "text": "Saya tidak takut! Mau orang tuamu pejabat, aparat, terserah! Saya hadapi!",
+      "tone": "kesal",
+      "dur": 3.55
+    },
+    {
+      "characterId": "rian",
+      "at": 20.1,
+      "text": "Oke, Pak. Besok saya panggil orang tua saya, ya?",
+      "tone": "biasa",
+      "dur": 1.76
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 22.8,
+      "text": "Mana orang tuamu? Bapak sudah siap menghadapi mereka!",
+      "tone": "kesal",
+      "dur": 2.09
+    },
+    {
+      "characterId": "rian",
+      "at": 26.2,
+      "text": "Sudah datang, Pak. Silakan duduk.",
+      "tone": "biasa",
+      "dur": 1.21
+    },
+    {
+      "characterId": "rian",
+      "at": 28.4,
+      "text": "Kenalkan, Pak. Ini Mama saya, dan ini Papa.",
+      "tone": "biasa",
+      "dur": 1.74
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 32.2,
+      "text": "Astaga... Kuntilanak dan Pocong?!",
+      "tone": "kaget",
+      "dur": 1.66
+    },
+    {
+      "characterId": "kuntilanak",
+      "at": 34.9,
+      "text": "Selamat pagi, Pak Guru.",
+      "tone": "biasa",
+      "dur": 1.57
+    },
+    {
+      "characterId": "pak-guru",
+      "at": 36.8,
+      "text": "Maafkan saya, Bu... Saya tidak berani...",
+      "tone": "takut",
+      "dur": 1.94
+    },
+    {
+      "characterId": "rian",
+      "at": 40.15,
+      "text": "Makasih, Pak! Besok telat lagi, ya?",
+      "tone": "usil",
+      "dur": 1.5
+    }
+  ],
+  "seconds": 42,
+  "shots": [
+    138,
+    264,
+    216,
+    210,
+    252,
+    180
+  ],
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

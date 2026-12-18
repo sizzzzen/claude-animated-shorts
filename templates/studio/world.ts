@@ -18,6 +18,7 @@ import {
   palm, banana, bamboo, papaya, farmer, stook, clumpTex, strawClumpTex, los, keranjang, karung,
   lampu, smokeTex, discTex, haloTex, flagMat, signMat,
   wallClock, windowPane, ranjang, nakas, dinding, potBunga, tiang, gerbang, tongSampah,
+  papanTulis, mejaGuru, kursi, sofa, lemariTrofi,
 } from "./kit";
 
 // ---------------- assets ----------------
@@ -77,7 +78,7 @@ class SetWorld {
     const pas = this.loc.kind === "pasar";
     // indoor and narrow sets: a short fog range keeps the lane's depth readable instead of fading into the horizon
     this.tight = this.loc.kind === "pasar" || this.loc.kind === "gang";
-    this.closed = this.loc.kind === "kamar";
+    this.closed = this.loc.kind === "kamar" || this.loc.kind === "ruangguru";
     // ---- sky + light ----
     this.skyMat = new THREE.ShaderMaterial({
       uniforms: { c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() },
@@ -128,6 +129,7 @@ class SetWorld {
     }
     if (pas) this.buildPasar(kit, M);
     else if (this.loc.kind === "kamar") this.buildKamar(M);
+    else if (this.loc.kind === "ruangguru") this.buildRuangGuru(M);
     else if (this.loc.kind === "gang") this.buildGang(kit, M);
     else if (this.loc.kind === "sekolah") this.buildSekolah(kit, M);
     else this.buildSawah(kit, M);
@@ -363,6 +365,62 @@ class SetWorld {
     const uni = lam("sUniGrey", () => ({ color: "#a9aab0" }));
     b.add(quad(V(4.28, 1.5, -0.9), V(4.28, 1.5, 0.1), V(4.28, 2.35, 0.15), V(4.28, 2.35, -0.85)), uni);
     b.add(quad(V(4.26, 1.5, 0.05), V(4.26, 1.5, 0.95), V(4.26, 2.3, 0.95), V(4.26, 2.25, 0.1)), M.clothWhite);
+    b.build(R);
+  }
+
+  /** the teacher room: whiteboard and clock behind, the teacher's desk on the left, the parents' sofa on the right.
+   *  The fourth wall is open toward the camera, so the wide shot can hold both the desk and the sofa. */
+  private buildRuangGuru(M: Mats) {
+    const R = this.root, f = this.loc.props, b = new Batch();
+    const wall = lam("sGuruWall", () => ({ color: "#ddd6c6" }));
+    const wain = lam("sGuruWain", () => ({ color: "#b9a98b" }));
+    const ceil = lam("sGuruCeil", () => ({ color: "#e4ded2", emissive: "#8d8779", emissiveIntensity: 0.8 }));
+    groundQuad(b, -8, 8, -6, 12, 0, 10, 10, M.plank);
+    // a tall room, so the wide shot never sees sky over the back wall; cream plaster instead of bedroom planks
+    dinding(b, 0, -3.0, 9.0, 6.0, 1.0, 3.55, M, wall);
+    box(b, wain, -4.5, 4.5, 0.14, 0.95, -2.9, -2.88, 0);
+    box(b, wall, -4.5, -4.34, 0, 6.0, -3.0, -6.0, 2);
+    box(b, wall, 4.34, 4.5, 0, 6.0, -3.0, -6.0, 2);
+    // the doorway in the back wall is a closed wooden door
+    const door = lam("sGuruDoor", () => ({ color: "#8a6a4a" }));
+    box(b, door, 3.08, 4.02, 0.02, 2.06, -3.08, -3.0, 1);
+    box(b, M.wood, 3.02, 3.1, 0, 2.12, -3.06, -2.98);
+    box(b, M.wood, 4.0, 4.08, 0, 2.12, -3.06, -2.98);
+    box(b, M.wood, 3.02, 4.08, 2.06, 2.14, -3.06, -2.98);
+    b.add(new THREE.SphereGeometry(0.045, 8, 6), M.dark, new THREE.Matrix4().makeTranslation(3.2, 1.02, -2.96));
+    if (f.papanTulis !== false) papanTulis(b, -2.6, 1.05, -2.86, 3.2, 1.3, M);
+    // a framed visi-misi board high on the wall above the whiteboard, so the tall wall is not blank
+    const bframe = lam("sGuruBoardFrame", () => ({ color: "#7a5c40" }));
+    const bpaper = lam("sGuruBoardPaper", () => ({ color: "#f1ecdc" }));
+    const bred = lam("sGuruBoardRed", () => ({ color: "#b9463c" }));
+    const bink = lam("sGuruBoardInk", () => ({ color: "#5a6f86" }));
+    box(b, bframe, -4.15, -1.15, 2.62, 4.32, -2.882, -2.84, 0);
+    box(b, bpaper, -4.08, -1.22, 2.69, 4.25, -2.84, -2.83, 0);
+    box(b, bred, -3.72, -1.9, 3.96, 4.09, -2.83, -2.82, 0);
+    for (const [i, w, red] of [[0, 2.3, false], [1, 1.75, false], [2, 2.1, false], [3, 1.35, false], [4, 2.0, true]] as const)
+      box(b, red ? bred : bink, -3.72, -3.72 + w, 3.64 - i * 0.22, 3.71 - i * 0.22, -2.83, -2.82, 0);
+    // the clock sits above the trophy cabinet, leaving the wall over the sofa for a high window
+    if (f.jam !== false) wallClock(b, 2.62, 2.3, -2.86, 0.32);
+    windowPane(b, 0.9, 2.62, -2.86, 1.7, 1.15, M);
+    if (f.sofa !== false) sofa(b, 0.9, -2.55, 2.2, M);
+    mejaGuru(b, -2.5, -0.95, 1.8, 0.8, M);
+    kursi(b, -2.5, -0.3, M);
+    lemariTrofi(b, 2.5, -2.62, 0.72, 2.05, M);
+    potBunga(b, 3.9, 0, 0.6, 1.3, M);
+    potBunga(b, -3.95, 0, 0.4, 1.1, M);
+    // the ceiling slab reaches out over the open fourth wall so no upward ray can slip over the back wall;
+    // it does not cast shadows, so the sun still lights the room
+    const cb = new Batch();
+    cb.add(boxGeo(V(-4.5, 5.7, -6.4), V(4.5, 5.82, 6.5), 0, true), ceil);
+    for (const lx of [-1.7, 1.7]) {
+      const cord = lam("sGuruCord", () => ({ color: "#3a3330" }));
+      const shade = lam("sGuruShade", () => ({ color: "#3f6f6a" }));
+      const bulb = lam("sGuruBulb", () => ({ color: "#fff3cf", emissive: "#ffe6a8", emissiveIntensity: 0.9 }));
+      box(cb, cord, lx - 0.012, lx + 0.012, 5.25, 5.7, -1.6 - 0.012, -1.6 + 0.012, 0);
+      b.add(new THREE.CylinderGeometry(0.24, 0.1, 0.22, 12, 1, true), shade, new THREE.Matrix4().makeTranslation(lx, 5.14, -1.6));
+      b.add(new THREE.SphereGeometry(0.075,10,8), bulb, new THREE.Matrix4().makeTranslation(lx, 5.06, -1.6));
+    }
+    cb.build(R, false);
     b.build(R);
   }
 

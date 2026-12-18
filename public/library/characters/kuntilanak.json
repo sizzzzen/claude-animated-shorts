@@ -1,0 +1,23 @@
+{
+  "id": "kuntilanak",
+  "name": "Mama Kunti",
+  "role": "kuntilanak",
+  "prompt": "Kuntilanak sopan: kulit pucat, gamis putih panjang, rambut hitam panjang terurai, mata cekung dan taring kecil",
+  "seed": 3,
+  "outfit": {
+    "skin": "#e8ddcc",
+    "jacket": "#efe9dc",
+    "pants": "#e8e2d4",
+    "boots": "#d8d0be",
+    "hat": "hair",
+    "hair": "#141018",
+    "dress": "#f1ece1",
+    "longHair": true,
+    "fangs": true
+  },
+  "scale": 1.02,
+  "voice": {
+    "actor": "wanita"
+  },
+  "createdAt": "2026-12-18T07:00:00.000Z"
+}

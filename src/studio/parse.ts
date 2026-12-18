@@ -189,6 +189,13 @@ export const parseCharacter = (prompt: string, taken: string[] = []): CharacterS
     }
     if (has(c, /\bkacamata\b/)) { outfit.glasses = true; hit = true; }
     if (has(c, /\b(celemek|apron)\b/)) { outfit.apron = col ?? "#e8d6b3"; hit = true; }
+    if (has(c, /\b(rambut panjang|gondrong|rambut terurai|panjang terurai)\b/)) {
+      outfit.hat = "hair"; outfit.hair = col ?? outfit.hair ?? "#141018"; outfit.longHair = true; hit = true;
+    }
+    if (has(c, /\b(taring|bertaring|gigi taring)\b/)) { outfit.fangs = true; hit = true; }
+    if (has(c, /\b(kain kafan|kafan|pocong|kain putih)\b/)) {
+      outfit.shroud = true; outfit.jacket = "#efe9dc"; outfit.pants = "#efe9dc"; outfit.boots = "#e6ddc9"; outfit.hat = null; hit = true;
+    }
     // crown: worn over any hat, gold unless the sentence names another colour
     if (has(c, /\b(mahkota|tiara|crown)\b/)) { outfit.crown = col ?? "#f2c14e"; hit = true; }
 
@@ -254,6 +261,7 @@ const KIND_WORDS: Record<LocKind, RegExp> = {
   kamar: /\b(kamar|kamar tidur|tidur|kasur|ranjang|bantal|selimut|jam dinding|meja belajar|lemari|jendela|bangun|alarm)\b/g,
   gang: /\b(gang|lorong|jalan sempit|pagar|jemuran|tiang listrik|komplek|perumahan|tetangga|sepeda|motor)\b/g,
   sekolah: /\b(sekolah|sma|smk|smp|gerbang|satpam|halaman|kelas|papan nama|upacara|pelajar|seragam)\b/g,
+  ruangguru: /\b(ruang guru|ruang majelis|kantor guru|meja guru|papan tulis|ruang kelas|ruang rapat)\b/g,
 };
 
 const countOf = (c: string): number | undefined => {
@@ -272,7 +280,7 @@ export type LocDraft = {
 export const parseLocation = (prompt: string): LocationSpec => {
   const p = norm(prompt);
   // longest kind-word hit wins; ties keep the older kinds first so a plain "pasar" prompt stays a market
-  const KIND_ORDER: LocKind[] = ["sawah", "pasar", "kamar", "gang", "sekolah"];
+  const KIND_ORDER: LocKind[] = ["sawah", "pasar", "kamar", "gang", "sekolah", "ruangguru"];
   const hits = KIND_ORDER.map((k) => ({ kind: k, n: (p.match(KIND_WORDS[k]) ?? []).length }))
     .sort((a, b) => b.n - a.n);
   const kind: LocKind = hits[0].n > 0 ? hits[0].kind : "sawah";
@@ -304,19 +312,22 @@ export const parseLocation = (prompt: string): LocationSpec => {
     }
     if (has(c, /\b(jam dinding|jam)\b/)) { props.jam = true; hit = true; }
     if (has(c, /\b(papan nama|papan sekolah|nama sekolah|gerbang)\b/)) { props.papan = true; hit = true; }
+    if (has(c, /\b(papan tulis|whiteboard|blackboard)\b/)) { props.papanTulis = true; hit = true; }
+    if (has(c, /\b(sofa|kursi tamu|ruang tamu)\b/)) { props.sofa = true; hit = true; }
     if (has(c, /\b(senja|sore|petang|magrib)\b/) || has(c, /\b(pagi|subuh|fajar)\b/)) hit = true;
     // dressing the sets already build (volcano, baskets, sacks, bulbs, gang): understood, no flag of its own
     if (has(c, /\b(gunung|kabut|kerbau|layang|teras|terasering|jerami|keranjang|karung|sayur|buah|beras|lampu|bohlam|gang|tikar|dagangan|ikan|ayam)\b/)) hit = true;
     if (kind === "kamar" && has(c, /\b(tempat tidur|kasur|ranjang|bantal|selimut|lemari|meja|jendela|tirai|karpet|sapu|buku|seragam|sepatu)\b/)) hit = true;
     if (kind === "gang" && has(c, /\b(pagar|jemuran|tiang listrik|komplek|perumahan|tetangga|sepeda|motor|genangan|kusen|cat)\b/)) hit = true;
     if (kind === "sekolah" && has(c, /\b(sma|smk|smp|satpam|halaman|pot bunga|pohon|parkir|upacara|bendera|pos)\b/)) hit = true;
+    if (kind === "ruangguru" && has(c, /\b(meja|kursi|sofa|papan tulis|jam dinding|jendela|lemari|trofi|karpet|buku|rak|tanaman|pot)\b/)) hit = true;
     if (!hit) {
       const u = unknown(raw);
       if (u) unsupported.push(u);
     }
   }
 
-  const KIND_BASE: Record<LocKind, string> = { sawah: "Sawah", pasar: "Pasar", kamar: "Kamar", gang: "Gang", sekolah: "Sekolah" };
+  const KIND_BASE: Record<LocKind, string> = { sawah: "Sawah", pasar: "Pasar", kamar: "Kamar", gang: "Gang", sekolah: "Sekolah", ruangguru: "Ruang Guru" };
   const base = KIND_BASE[kind];
   const label = waktu === "pagi" ? "Pagi" : "Senja";
   const named = prompt.match(/\b(?:bernama|namanya)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
@@ -335,6 +346,9 @@ export const parseLocation = (prompt: string): LocationSpec => {
 
 // ---------------- script ----------------
 export const ACT_WORDS: [RegExp, Action][] = [
+  [/\b(duduk|bersila|duduk di sofa|menunggu di sofa)\b/, "duduk"],
+  [/\b(melayang|terbang|mengambang|melayang-layang)\b/, "melayang"],
+  [/\b(menghantui|meneror|menakut-nakuti|hantu)\b/, "menghantui"],
   [/\b(melambai|lambai|menyapa)\b/, "melambai"],
   [/\b(tertawa|ketawa|ngakak|tersenyum)\b/, "tertawa"],
   [/\b(bangun|terbangun|bangun tidur)\b/, "bangun"],
@@ -477,6 +491,7 @@ const SCENE_HINT: Record<LocKind, RegExp> = {
   kamar: /\b(kamar|kamar tidur|tempat tidur|kasur|ranjang|bantal|selimut|meja belajar|lemari|jam dinding|jendela|kamar mandi)\b/,
   gang: /\b(gang|lorong|jalan sempit|komplek|perumahan|jemuran|tiang listrik)\b/,
   sekolah: /\b(sekolah|sma|smk|smp|gerbang|satpam|papan nama|halaman sekolah|kelas|upacara)\b/,
+  ruangguru: /\b(ruang guru|ruang majelis|kantor guru|meja guru|papan tulis|ruang kelas|ruang rapat)\b/,
   pasar: /\b(pasar|los|tenda|terpal|lapak)\b/,
   sawah: /\b(sawah|padi|terasering|kampung|desa|gunung|ladang|bund)\b/,
 };
@@ -496,7 +511,7 @@ const placeOf = (clause: string, locations: LocationSpec[]): LocationSpec | unde
 
 /** camera + focus object words in a clause (a scene with no camera words falls back to the set's house framing) */
 const cameraOf = (c: string): { camera: CameraRecipe; focusObject?: FocusObject } => {
-  const focusObject: FocusObject | undefined = /\bjam\b/.test(c) ? "jam" : /\bgerbang\b/.test(c) ? "gerbang" : undefined;
+  const focusObject: FocusObject | undefined = /\bjam\b/.test(c) ? "jam" : /\bgerbang\b/.test(c) ? "gerbang" : /\bsofa\b/.test(c) ? "sofa" : undefined;
   if (/\b(dari atas|tampak atas|kamera atas|overhead|bird'?s?[- ]eye)\b/.test(c)) return { camera: "atas" };
   if (/\bzoom\b/.test(c)) return { camera: "zoom", focusObject };
   if (/\b(fokus ke|menyorot|close[- ]?up ke)\b/.test(c) && focusObject) return { camera: "zoom", focusObject };
@@ -514,6 +529,10 @@ const blockingFor = (loc: LocationSpec, act: Action, cam: CameraRecipe, i: numbe
   if (loc.kind === "sekolah") return { at: [-0.4 + 0.9 * i, 1.2 - 0.35 * i], facing: 1 };
   if (loc.kind === "gang" && cam === "depan") return { at: [0, 0.9], to: [0, 7.1], facing: 1 };
   if (loc.kind === "kamar") return { at: [0.3 + 0.8 * i, 0.5 - 0.3 * i], facing: 1 };
+  if (loc.kind === "ruangguru") {
+    if (act === "duduk" || act === "menghantui") return { at: [0.4 + 0.9 * i, -1.9], facing: 1 };
+    return { at: [-1.6 + 3.0 * i, -0.4 + 0.35 * i], facing: i % 2 ? -1 : 1 };
+  }
   return { at: [...SLOTS[i % SLOTS.length]] as [number, number], facing: i % 2 ? 1 : -1 };
 };
 
