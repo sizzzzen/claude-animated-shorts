@@ -445,15 +445,18 @@ def _retry_seconds(msg):
     return int(h or 0) * 3600 + int(mi or 0) * 60 + float(s or 0)
 
 
-_gemini_last = [0.0]
+_GEMINI_VOICE_DENIED = set()   # (key, voice): this key's project cannot use that custom voice (HTTP 404)
+_GEMINI_VOICE_KEY = {}         # voice -> key that last synthesized it (tried first for its next line)
+_gemini_last = {}              # key -> time of its last Gemini request (per-key 3 RPM pacing)
 
 
 def gemini_tts(text, voice, style, model, timeout=180.0):
     """Synthesize one line with Gemini TTS (REST generateContent, unary -> WAV 24 kHz mono) and return the WAV bytes.
-    Calls are paced to the free tier's 3 RPM. A daily quota or a rejected key is remembered per (key, model) and the
-    next configured key is tried, so several AI Studio accounts can cover one batch; all keys spent -> GeminiQuota."""
-    keys = gemini_keys()
-    if not keys:
+    Calls are paced to the free tier's 3 RPM per key. A daily quota, a rejected key or a voice the key's project
+    cannot access is remembered per (key, model) / (key, voice) and the next key is tried; keys that last served a
+    voice go first for that voice. All keys spent -> GeminiQuota; no key can use the voice -> RuntimeError."""
+    all_keys = gemini_keys()
+    if not all_keys:
         raise RuntimeError("GEMINI_API_KEY belum diatur")
     try:
         gap = float(os.environ.get("GEMINI_TTS_MIN_GAP") or 21.0)
@@ -472,16 +475,24 @@ def gemini_tts(text, voice, style, model, timeout=180.0):
                                  "speechConfig": {"voiceConfig": {"voice": voice}}}}
     data = json.dumps(body).encode("utf-8")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    usable = [k for k in all_keys if (k, model) not in _GEMINI_SPENT and (k, voice) not in _GEMINI_VOICE_DENIED]
+    if not usable:
+        if all((k, model) in _GEMINI_SPENT for k in all_keys):
+            raise GeminiQuota(next((_GEMINI_SPENT[(k, model)] for k in all_keys if (k, model) in _GEMINI_SPENT),
+                                   "kuota Gemini TTS habis"))
+        raise RuntimeError(f"tidak ada kunci Gemini yang punya akses ke suara {voice}")
+    pref = _GEMINI_VOICE_KEY.get(voice)
+    if pref in usable:
+        usable = [pref] + [k for k in usable if k != pref]
     last_err = "gagal menghubungi Gemini TTS"
-    for ki, key in enumerate(keys, 1):
-        if (key, model) in _GEMINI_SPENT:
-            last_err = _GEMINI_SPENT[(key, model)]
-            continue
+    quota_hit = False
+    for key in usable:
+        ki = all_keys.index(key) + 1
         for attempt in range(attempts):
-            wait = gap - (time.time() - _gemini_last[0])
+            wait = gap - (time.time() - _gemini_last.get(key, 0.0))
             if wait > 0:
                 time.sleep(wait)
-            _gemini_last[0] = time.time()
+            _gemini_last[key] = time.time()
             req = urllib.request.Request(url, data=data, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -507,15 +518,20 @@ def gemini_tts(text, voice, style, model, timeout=180.0):
                     wait_s = delay if delay is not None else 30.0
                     if wait_s > 90 or attempt == attempts - 1:
                         _GEMINI_SPENT[(key, model)] = last_err
-                        left = sum(1 for k in keys if (k, model) not in _GEMINI_SPENT)
+                        quota_hit = True
+                        left = sum(1 for k in all_keys if (k, model) not in _GEMINI_SPENT)
                         if left:
                             print(f"  tts    kunci Gemini #{ki} habis untuk {model}; coba kunci berikutnya")
                         break
                     time.sleep(wait_s + 2.0)
                     continue
+                if e.code == 404 and "voice" in msg.lower():
+                    _GEMINI_VOICE_DENIED.add((key, voice))
+                    print(f"  tts    kunci Gemini #{ki} tidak punya akses ke suara {voice}; coba kunci berikutnya")
+                    break
                 if e.code in (401, 403) or (e.code == 400 and "api key" in msg.lower()):
                     _GEMINI_SPENT[(key, model)] = last_err
-                    left = sum(1 for k in keys if (k, model) not in _GEMINI_SPENT)
+                    left = sum(1 for k in all_keys if (k, model) not in _GEMINI_SPENT)
                     if left:
                         print(f"  tts    kunci Gemini #{ki} ditolak; coba kunci berikutnya")
                     break
@@ -537,8 +553,11 @@ def gemini_tts(text, voice, style, model, timeout=180.0):
                 raise RuntimeError(f"Gemini TTS tidak mengembalikan audio ({why})")
             if out[:4] != b"RIFF":
                 raise RuntimeError("Gemini TTS mengembalikan audio yang bukan WAV")
+            _GEMINI_VOICE_KEY[voice] = key
             return out
-    raise GeminiQuota(last_err)
+    if quota_hit or all((k, model) in _GEMINI_SPENT for k in all_keys):
+        raise GeminiQuota(last_err)
+    raise RuntimeError(last_err)
 
 
 async def _synth_all(jobs):

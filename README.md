@@ -83,7 +83,9 @@ Each synthesized line is cached under `public/library/audio/voice/` (git-ignored
 length in `dialog[].dur` so captions follow the voice. If no provider can synthesize a line (missing key/package or
 offline on a cache miss) it is skipped with a warning and the score still renders. The free Gemini TTS tier allows
 10 requests per day per model. Add one key per AI Studio account with `GEMINI_API_KEYS=key1,key2` or
-`GEMINI_API_KEY_2`, `_3`, … and the scorer moves to the next key whenever one hits its daily quota or is rejected;
+`GEMINI_API_KEY_2`, `_3`, … and the scorer moves to the next key whenever one hits its daily quota or is rejected.
+A Voice-design custom voice (`voice_…`) is only accessible to the AI Studio account that created it, so keys from
+other accounts are skipped for that voice (HTTP 404) while stock `id-id-*` voices work on any key.
 `GEMINI_TTS_FALLBACK_MODEL=gemini-3.8-flash-tts` adds a second Gemini model (its own quota and cache files) when
 every key is spent on the primary model.
 
